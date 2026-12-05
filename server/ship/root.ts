@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { getWorkspaceClonePath } from "../coder/workspace-setup";
 import { agentOSRoot, readOptionalFile } from "../agentos/filesystem";
 import { expandHome } from "../agentos/git";
 import { parseConfiguration } from "../agentos/mutations/configuration";
@@ -13,8 +12,7 @@ import { ShipError } from "./error";
  *
  * Nothing here takes a path from a request. The folder comes from what the
  * workspace already records — PROJECT.md's `Local repository` (what Motion
- * Design, rebuilds and the Dev tab use), then its configured `Local path`, then
- * the Coder clone — and each candidate is resolved with `realpath` before it
+ * Design, rebuilds and the Dev tab use), then its configured `Local path` — and each candidate is resolved with `realpath` before it
  * is used, so a symlink is judged by where it really points.
  *
  * A folder that would put the whole machine, the home directory, the vault, or
@@ -102,14 +100,7 @@ export async function resolveInside(root: string, relative: string): Promise<str
 export async function shipRootCandidates(slug: string): Promise<string[]> {
   const markdown = await readOptionalFile(`projects/${slug}/PROJECT.md`);
   const config = parseConfiguration(markdown);
-  const coder = (() => {
-    try {
-      return getWorkspaceClonePath(slug);
-    } catch {
-      return undefined;
-    }
-  })();
-  return [markdown ? parseRepositoryPath(markdown) : undefined, config.localPath ? expandHome(config.localPath) : undefined, coder].filter(
+  return [markdown ? parseRepositoryPath(markdown) : undefined, config.localPath ? expandHome(config.localPath) : undefined].filter(
     (value): value is string => Boolean(value),
   );
 }

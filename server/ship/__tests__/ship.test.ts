@@ -430,7 +430,7 @@ describe("no shell", () => {
       // child_process.exec and the *Sync forms all go through a shell; RegExp's `.exec(` is not one of them.
       assert.doesNotMatch(source, /(?<![.\w])exec\(|execSync\(|spawnSync\(|from "node:child_process".*\bexec\b/, file);
     }
-    for (const file of ["../../dev-server/manager.ts", "../../agentos/git.ts", "../../coder/git-operations.ts"]) {
+    for (const file of ["../../dev-server/manager.ts", "../../agentos/git.ts", "../repo-sync.ts"]) {
       const source = await fs.readFile(path.join(import.meta.dirname, file), "utf8");
       assert.doesNotMatch(source, /shell:\s*true/, file);
     }
