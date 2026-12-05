@@ -37,7 +37,6 @@ import { TastePage } from "@/features/taste";
 import { WorkspacePage, WorkspacesPage } from "@/features/workspaces";
 import { AgentProfilePage } from "@/features/agents";
 import { JobDetailPage, WorkersPage } from "@/features/workers";
-import { CoderPage } from "@/features/coder";
 import { DesignSystemPage } from "@/pages/design-system-page";
 
 function App() {
@@ -98,7 +97,6 @@ function App() {
           <Route path="/workspaces/:slug" element={<WorkspacePage />} />
           <Route path="/projects" element={<Redirect to="/workspaces" />} />
           <Route path="/projects/:slug" element={<ProjectRedirect />} />
-          <Route path="/coder" element={<CoderPage />} />
           <Route path="/knowledge" element={<KnowledgePage />} />
           <Route path="/knowledge/library" element={<LibraryPage />} />
           <Route path="/memory" element={<MemoryPage />} />

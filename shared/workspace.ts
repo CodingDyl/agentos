@@ -205,7 +205,7 @@ export function resolveWorkspaceTabs(input: {
   // A workspace that graduated from a venture leads with where it came from.
   if (input.hasStartup && !primary.includes("startup")) primary.unshift("startup");
   // Every workspace can finish a generated project here — a Motion Design
-  // site, a rebuild, a Coder clone — so Ship is never left under More or
+  // site, a rebuild — so Ship is never left under More or
   // dropped by a custom module list. It follows the run that produced the code.
   if (!primary.includes("ship")) {
     const after = Math.max(primary.indexOf("motion"), primary.indexOf("rebuild"));

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
 import express from "express";
-import { WebSocketServer } from "ws";
 import { AutomationControlSchema, CuratorControlSchema } from "../shared/agentos-types";
 import { MailBulkRequestSchema, MailCorrectionSchema } from "../shared/mail-types";
 import { MailComposeRequestSchema, MailPolishRequestSchema, MailSendTagSchema } from "../shared/mail-compose-types";
@@ -111,8 +110,6 @@ import { chatRouter } from "./chat/chat-routes";
 import { reconcileChats } from "./chat/chat-service";
 import { closeClaudeSessions } from "./chat/claude-chat-adapter";
 import { reconcileOperatorRuns } from "./operator/service";
-import { coderRouter, handleTerminalWebSocket } from "./coder/routes";
-import { killAllTerminals } from "./coder/pty-manager";
 import { devServerRouter } from "./dev-server/routes";
 import { structureRouter } from "./structure/routes";
 import { devServers } from "./dev-server/manager";
@@ -476,8 +473,6 @@ app.use("/api/voice", voiceRouter);
 /** Memory: the Obsidian vault, indexed — notes, links, graph, and task context. Read-only. */
 app.use("/api/memory", memoryRouter);
 
-/** Coder: in-app IDE with Monaco editor, file tree, and PTY terminals. */
-app.use("/api/coder", coderRouter);
 app.use("/api/friction", frictionRouter);
 app.use("/api/outcomes", outcomesRouter);
 app.use("/api/evals", evalsRouter);
@@ -4871,23 +4866,6 @@ app.get("/api/agent/sessions", async (_request, response) => {
 
 const server = http.createServer(app);
 
-const wss = new WebSocketServer({ noServer: true });
-
-server.on("upgrade", (request, socket, head) => {
-  const url = new URL(request.url!, `http://${request.headers.host}`);
-  
-  if (url.pathname.startsWith("/api/coder/terminal/ws/")) {
-    const pathToken = url.pathname.replace("/api/coder/terminal/ws/", "");
-    const token = pathToken || null;
-    
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      handleTerminalWebSocket(ws, request, token);
-    });
-  } else {
-    socket.destroy();
-  }
-});
-
 server.listen(PORT, HOST, () => {
   console.log(`AgentOS data adapter: http://${HOST}:${PORT}`);
   console.log(`Vault: ${agentOSRoot()}`);
@@ -4944,12 +4922,6 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   devServers.killAll();
   // Nor may the Claude sessions chats keep open between messages.
   closeClaudeSessions();
-
-  try {
-    killAllTerminals();
-  } catch (error) {
-    console.error("[coder] Failed to kill terminals:", error);
-  }
 
   try {
     await interruptRunningJobs(`AgentOS stopped (${signal}) while this job was running`);

@@ -13,10 +13,6 @@ export default defineConfig(() => ({
     alias: [
       { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
       { find: "@shared", replacement: fileURLToPath(new URL("./shared", import.meta.url)) },
-      // monaco-editor ships its own copy of DOMPurify and imports it by relative
-      // path, so the npm override alone never reaches it. Remove this once a
-      // monaco release bundles a patched DOMPurify (>= 3.4.17).
-      { find: /^\.\/dompurify\/dompurify\.js$/, replacement: "dompurify" },
     ],
   },
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
@@ -32,7 +28,6 @@ export default defineConfig(() => ({
       "/api": {
         target: `http://127.0.0.1:${process.env.AGENTOS_PORT ?? 8787}`,
         changeOrigin: true,
-        ws: true,
       },
     },
     host: host || false,

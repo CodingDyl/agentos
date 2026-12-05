@@ -32,19 +32,16 @@ describe("sidebar navigation", () => {
     );
   });
 
-  it("groups Workspaces, Coder and Creative under Work, in that order", () => {
+  it("groups Workspaces and Creative under Work, in that order", () => {
     const work = itemsIn("work");
     const labels = work.map((item) => item.label);
     assert.ok(labels.includes("Workspaces"));
-    assert.ok(labels.includes("Coder"));
     assert.ok(labels.includes("Creative"));
-    assert.equal(labels.indexOf("Workspaces") < labels.indexOf("Coder"), true);
-    assert.equal(labels.indexOf("Coder") < labels.indexOf("Creative"), true);
+    assert.equal(labels.indexOf("Workspaces") < labels.indexOf("Creative"), true);
     assert.equal(work.find((item) => item.label === "Creative")?.href, "/designs");
     assert.equal(labels[labels.indexOf("Creative") + 1], "Taste Vault");
     assert.equal(work.find((item) => item.label === "Taste Vault")?.href, "/taste");
     assert.equal(work.find((item) => item.label === "Workspaces")?.href, "/workspaces");
-    assert.equal(work.find((item) => item.label === "Coder")?.href, "/coder");
   });
 
   it("renames Learning to HUB and groups it with Memory and Knowledge", () => {
@@ -78,7 +75,6 @@ describe("sidebar navigation", () => {
       "/finance",
       "/operator",
       "/workspaces",
-      "/coder",
       "/knowledge",
       "/memory",
       "/learning",

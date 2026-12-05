@@ -214,7 +214,7 @@ export const ProjectConfigurationSchema = z.object({
   workspaceType: WorkspaceTypeSchema.optional(),
   /** The workspace's tabs, in order. Absent or empty means the type's defaults. */
   modules: z.array(WorkspaceModuleSchema).optional(),
-  /** Local filesystem path to the project for the Coder IDE. */
+  /** Local filesystem path to the project. */
   localPath: z.string().optional(),
 });
 

@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { GITHUB_SETUP_HINT, parseGithubRepo, type ShipGitRemote, type ShipGitState } from "../../shared/ship-types";
 import { git, headCommit, isRepository, readRecentCommits } from "../agentos/git";
 import { patchProject } from "../agentos/mutations/projects";
-import { getGitStatus, pullChanges, pushChanges } from "../coder/git-operations";
+import { getGitStatus, pullChanges, pushChanges } from "./repo-sync";
 import { assertClientDrivePresent, ClientRepoUnavailable, clientSitesDir, repoFolderName } from "../website-rebuild/client-repo";
 import { defaultPublishDeps, ensurePrivateRepo, PublishError, pushRef, type GithubRepo, type PublishDeps } from "../website-rebuild/publish";
 import { ShipError } from "./error";

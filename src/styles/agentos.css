@@ -267,11 +267,9 @@
 
 /*
  * Focus is the same 2px outline on every surface, and deliberately unlayered so
- * it beats any utility a screen left behind. The editor and the terminal draw
- * their own cursor, so their hidden inputs are left alone.
+ * it beats any utility a screen left behind.
  */
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.xterm :focus-visible, .monaco-editor :focus-visible { outline: none; }
 #agentos-main:focus-visible { outline: none; }
 
 /* ── Type roles ────────────────────────────────────────────────────────── */
