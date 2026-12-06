@@ -129,13 +129,6 @@ describe("how a Claude session is set up", () => {
     assert.match(options.appendPrompt ?? "", /text only/i);
   });
 
-  it("leaves a coder chat as it was: the operator's own setup, all tools", () => {
-    const options = claudeSessionOptions("coder");
-    assert.deepEqual(options.settingSources, ["user", "project"]);
-    assert.equal("tools" in options, false);
-    assert.match(options.appendPrompt ?? "", /operator inside AgentOS/);
-  });
-
   it("gives an assistant chat all tools but none of the coding setup, under its own prompt", () => {
     const options = claudeSessionOptions("assistant", "You are the operator's personal assistant.");
     assert.deepEqual(options.settingSources, [], "no hooks, plugins, skills or CLAUDE.md");

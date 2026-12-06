@@ -110,16 +110,16 @@ describe("a chat", () => {
 
   it("carries on with the default when a chat's saved model is no longer offered", async () => {
     service.setTurnRunnerForTests(agent());
-    const chat = await service.createChat({ agent: "claude", model: "default", mode: "coder" });
+    const chat = await service.createChat({ agent: "claude", model: "default" });
     // As saved before Claude's models came from Claude Code itself.
     await store.saveChat({ ...chat, model: "claude-fable-5-1" });
     await service.sendMessage(chat.id, { text: "Hi" });
     await service.turnSettled(chat.id);
 
-    // In a coder chat free-form "Hi" is a normal request, so the router picks Haiku and pins
-    // it so the next turn does not hop to another family.
-    assert.equal(calls[0].model, "haiku");
-    assert.equal((await store.readChat(chat.id))?.model, "haiku");
+    // In a chat an everyday "Hi" goes to Sonnet, and it is pinned so the next turn does
+    // not hop to another family.
+    assert.equal(calls[0].model, "sonnet");
+    assert.equal((await store.readChat(chat.id))?.model, "sonnet");
   });
 
   it("offers Grok alongside the others", async () => {
@@ -129,21 +129,9 @@ describe("a chat", () => {
     if (!grok?.available) assert.match(grok?.unavailableReason ?? "", /AGENTOS_GROK_BIN/);
   });
 
-  it("runs a coder chat in the AgentOS project", async () => {
-    service.setTurnRunnerForTests(agent());
-    const chat = await service.createChat({ agent: "claude", model: "default", mode: "coder" });
-    await service.sendMessage(chat.id, { text: "Hi" });
-    await service.turnSettled(chat.id);
-    assert.equal(calls[0].policy.projectRoot, service.PROJECT_ROOT);
-    assert.equal(calls[0].policy.mode, "coder");
-    assert.equal(calls[0].systemPrompt, undefined, "a coder chat keeps Claude Code's own prompt");
-    await fs.access(path.join(service.PROJECT_ROOT, "package.json"));
-  });
-
   it("runs a new chat as an assistant, in its own vault folder, told about the operator", async () => {
     service.setTurnRunnerForTests(agent());
     const chat = await service.createChat({ agent: "claude", model: "default" });
-    assert.equal(chat.mode, "assistant", "assistant is the default");
     const home = path.join(process.env.AGENTOS_ROOT as string, "assistant");
     await fs.mkdir(home, { recursive: true });
     await fs.writeFile(path.join(home, "ABOUT-ME.md"), "# About me\n\nI like short answers.\n");
@@ -152,7 +140,6 @@ describe("a chat", () => {
     await service.turnSettled(chat.id);
 
     assert.equal(calls[0].policy.projectRoot, home);
-    assert.equal(calls[0].policy.mode, "assistant");
     assert.match(calls[0].systemPrompt ?? "", /personal assistant/);
     assert.match(calls[0].systemPrompt ?? "", /I like short answers/);
     assert.equal(calls[0].model, "sonnet", "an everyday ask gets Sonnet, not the cheapest tier");
@@ -183,15 +170,13 @@ describe("a chat", () => {
     assert.equal(calls[0].sessionKey, chat.id);
   });
 
-  it("treats a chat saved before modes existed as a coder chat", async () => {
+  it("loads a chat saved with a mode and runs it as an assistant chat", async () => {
     service.setTurnRunnerForTests(agent());
     const chat = await service.createChat({ agent: "claude", model: "default" });
-    const legacy = (await store.readChat(chat.id))!;
-    delete legacy.mode;
-    await store.saveChat(legacy);
+    await store.saveChat({ ...chat, mode: "coder" } as typeof chat);
     await service.sendMessage(chat.id, { text: "Hi" });
     await service.turnSettled(chat.id);
-    assert.equal(calls[0].policy.projectRoot, service.PROJECT_ROOT);
+    assert.equal(calls[0].policy.projectRoot, path.join(process.env.AGENTOS_ROOT as string, "assistant"));
   });
 
   it("refuses a second message while one is being answered", async () => {

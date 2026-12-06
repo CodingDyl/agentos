@@ -268,9 +268,6 @@ function ChatPanelBody() {
           error={conversation.error ?? agents.error?.message}
           autoFocusKey={chatId ?? "new"}
           lockedAgent={current?.agent}
-          mode={conversation.mode}
-          onModeChange={conversation.setMode}
-          modeLocked={current !== undefined}
         />
       </div>
     </section>

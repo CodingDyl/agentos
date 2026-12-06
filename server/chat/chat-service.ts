@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { CreateChatSchema, type Chat, type ChatAgent, type ChatApprovalPart, type ChatMessage, type ChatMode, type ChatPageContext, type ChatStreamEvent, type CreateChat, type SendChatMessage, type StartChatRun } from "../../shared/chat-types";
+import { CreateChatSchema, type Chat, type ChatAgent, type ChatApprovalPart, type ChatMessage, type ChatPageContext, type ChatStreamEvent, type CreateChat, type SendChatMessage, type StartChatRun } from "../../shared/chat-types";
 import type { ActiveWorkItem } from "../../shared/mission-control-types";
 import { createChatId, deleteChat, listChats, readChat, saveChat, titleFrom } from "./chat-store";
 import { geminiAgent, grokAgent, hermesAgent } from "./acp-chat-adapter";
@@ -20,9 +19,6 @@ import { assistantHome, assistantSystemPrompt, readAboutMe } from "./assistant-h
  * turn runs, holding what a file can't: the abort controller, the screens
  * listening for changes, and approvals waiting on the operator.
  */
-
-/** The AgentOS repository: a chat's working directory and the edge of "inside the project". */
-export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 export class ChatStateError extends Error {}
 export class ChatNotFoundError extends Error {}
@@ -151,17 +147,17 @@ function checkModel(agent: ChatAgent, model: string): void {
 
 /**
  * The model a turn runs on. A picked model is kept; "default" is routed by
- * what the message asks. In an assistant chat an everyday ask goes to Sonnet,
+ * what the message asks. In a chat (`inChat`) an everyday ask goes to Sonnet,
  * not the cheapest tier the routing table gives one-shot jobs: a chat is the
  * operator waiting on a good answer, and Haiku at low effort wasn't one.
  */
-async function launchChatModel(agent: ChatAgent, prompt: string, requested?: string, mode: ChatMode = "coder"): Promise<string> {
+async function launchChatModel(agent: ChatAgent, prompt: string, requested?: string, inChat = false): Promise<string> {
   if (requested && requested !== "default" && agent.models.some((entry) => entry.id === requested)) {
     return requested;
   }
   if (requested && requested !== "default") return agent.defaultModel;
   const route = await resolveModelRoute({ objective: prompt });
-  const preferred = mode === "assistant" && route.taskType === "normal" ? "sonnet" : route.model;
+  const preferred = inChat && route.taskType === "normal" ? "sonnet" : route.model;
   return pickOfferedModel(agent.models, preferred, agent.defaultModel);
 }
 
@@ -178,18 +174,17 @@ export function withPageContext(text: string, context?: ChatPageContext): string
   return `${text}\n\n<agentos-context>\n${lines.join("\n")}\n</agentos-context>`;
 }
 
-/** Where a turn runs and what it is told, by the kind of chat. */
-async function chatSetup(mode: ChatMode): Promise<Pick<RunTurnInput, "policy" | "systemPrompt">> {
-  if (mode === "coder") return { policy: { projectRoot: PROJECT_ROOT, mode } };
+/** Where a turn runs and what it is told: the assistant's own folder, under its own prompt. */
+async function chatSetup(): Promise<Pick<RunTurnInput, "policy" | "systemPrompt">> {
   const home = await assistantHome();
-  return { policy: { projectRoot: home, mode }, systemPrompt: assistantSystemPrompt({ home, aboutMe: await readAboutMe(home) }) };
+  return { policy: { projectRoot: home }, systemPrompt: assistantSystemPrompt({ home, aboutMe: await readAboutMe(home) }) };
 }
 
 export async function createChat(request: CreateChat): Promise<Chat> {
   const input = CreateChatSchema.parse(request);
   checkModel(await agentFor(input.agent), input.model);
   const at = now();
-  return saveChat({ id: createChatId(), title: "New chat", agent: input.agent, model: input.model, mode: input.mode, messages: [], status: "idle", createdAt: at, updatedAt: at });
+  return saveChat({ id: createChatId(), title: "New chat", agent: input.agent, model: input.model, messages: [], status: "idle", createdAt: at, updatedAt: at });
 }
 
 export async function getChat(id: string): Promise<Chat> {
@@ -261,9 +256,8 @@ export async function sendMessage(id: string, input: SendChatMessage): Promise<C
     chat.model = agent.defaultModel;
   }
 
-  const mode = chat.mode ?? "coder";
-  const launchModel = await launchChatModel(agent, input.text, input.model ?? (chat.model === "default" ? "default" : chat.model), mode);
-  const setup = await chatSetup(mode);
+  const launchModel = await launchChatModel(agent, input.text, input.model ?? (chat.model === "default" ? "default" : chat.model), true);
+  const setup = await chatSetup();
   // Pin the first routed model so later turns do not hop family mid-session.
   if (!input.model && chat.model === "default" && launchModel !== "default") {
     chat.model = launchModel;

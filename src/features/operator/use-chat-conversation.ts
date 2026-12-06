@@ -1,18 +1,17 @@
 import { useState } from "react";
-import type { Chat, ChatAgent, ChatMode, ChatPageContext } from "@shared/chat-types";
+import type { Chat, ChatAgent, ChatPageContext } from "@shared/chat-types";
 import { useChat, useCreateChat, useDecideApproval, useSendChatMessage, useStartChatRun, useStopChat } from "@/lib/agentos/chat";
 import { chatModelChoice, initialModelChoice, parseSlashRun, type ModelChoice } from "./chat-model";
 
 /**
  * One conversation, wherever it is shown: the Operator page or the ⌘J panel.
  *
- * Holds what both need: the chat, the agent and model, Assistant or Coder,
+ * Holds what both need: the chat, the agent and model,
  * and sending (which starts the chat on the first message). The screens
  * differ only in layout and in where a new chat goes once it exists.
  */
 
 const REMEMBERED_MODEL = "agentos.chat.model";
-const REMEMBERED_MODE = "agentos.chat.mode";
 
 function rememberedModel(): Partial<ModelChoice> | undefined {
   try {
@@ -23,18 +22,9 @@ function rememberedModel(): Partial<ModelChoice> | undefined {
   }
 }
 
-function rememberedMode(): ChatMode {
-  try {
-    return window.localStorage.getItem(REMEMBERED_MODE) === "coder" ? "coder" : "assistant";
-  } catch {
-    return "assistant";
-  }
-}
-
-function remember(choice: ModelChoice, mode: ChatMode): void {
+function remember(choice: ModelChoice): void {
   try {
     window.localStorage.setItem(REMEMBERED_MODEL, JSON.stringify(choice));
-    window.localStorage.setItem(REMEMBERED_MODE, mode);
   } catch {
     // Private windows and blocked storage: the defaults are fine.
   }
@@ -61,22 +51,19 @@ export function useChatConversation({
   const decide = useDecideApproval(chatId);
 
   const [override, setOverride] = useState<ModelChoice>();
-  const [pickedMode, setPickedMode] = useState<ChatMode>(rememberedMode);
 
   const current: Chat | undefined = chat.data;
   const choice: ModelChoice | undefined = override ?? (current ? chatModelChoice(agents, current) : initialModelChoice(agents, rememberedModel()));
   const running = current?.status === "running";
-  // A saved chat keeps its own mode; one saved before modes existed was a coder chat.
-  const mode: ChatMode = current ? (current.mode ?? "coder") : pickedMode;
 
   /** Resolves true once sent, so the caller can clear the box. */
-  const submit = async (text: string, start?: { choice: ModelChoice; mode: ChatMode }): Promise<boolean> => {
+  const submit = async (text: string, start?: { choice: ModelChoice }): Promise<boolean> => {
     // `start` picks the agent for a new chat without changing the remembered choice (Jarvis wants Claude).
     if (!choice && !start) return false;
-    if (!start && choice) remember(choice, mode);
+    if (!start && choice) remember(choice);
     try {
       let id = chatId;
-      if (!id) id = (await create.mutateAsync(start ? { ...start.choice, mode: start.mode } : { ...(choice as ModelChoice), mode })).id;
+      if (!id) id = (await create.mutateAsync(start ? start.choice : (choice as ModelChoice))).id;
       // `/run`, `/plan`, `/ask`: a planned Operator run, not a message to the agent.
       const slash = parseSlashRun(text);
       if (slash) await startRun.mutateAsync({ id, ...slash });
@@ -96,8 +83,6 @@ export function useChatConversation({
     running,
     choice,
     setChoice: setOverride,
-    mode,
-    setMode: setPickedMode,
     submit,
     sending: create.isPending || send.isPending,
     stop,

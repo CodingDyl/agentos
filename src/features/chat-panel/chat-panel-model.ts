@@ -1,4 +1,4 @@
-import type { ChatAgent, ChatMode } from "@shared/chat-types";
+import type { ChatAgent } from "@shared/chat-types";
 import { navigationItems } from "@/config/navigation";
 
 /** The screen's name: the navigation entry whose address it sits under. */
@@ -29,13 +29,13 @@ export function jarvisChatRoute({ agents, panelAvailable }: { agents: readonly C
 
 /**
  * The chat a request from Jarvis goes into: the panel's chat when it is a
- * Claude chat (it has the tools), otherwise a new Claude assistant chat.
+ * Claude chat (it has the tools), otherwise a new Claude chat.
  */
 export function jarvisChatTarget(
   agents: readonly ChatAgent[],
   current: { agent: ChatAgent["id"] } | undefined,
-): { continueCurrent: true } | { continueCurrent: false; choice: { agent: ChatAgent["id"]; model: string }; mode: ChatMode } {
+): { continueCurrent: true } | { continueCurrent: false; choice: { agent: ChatAgent["id"]; model: string } } {
   if (current?.agent === "claude") return { continueCurrent: true };
   const claude = agents.find((agent) => agent.id === "claude");
-  return { continueCurrent: false, choice: { agent: "claude", model: claude?.defaultModel ?? "default" }, mode: "assistant" };
+  return { continueCurrent: false, choice: { agent: "claude", model: claude?.defaultModel ?? "default" } };
 }

@@ -214,7 +214,7 @@ describe("AgentOS's tools for a chat", () => {
 });
 
 describe("AgentOS's tools under the chat policy", () => {
-  const context = { projectRoot: "/vault/assistant", mode: "assistant" as const };
+  const context = { projectRoot: "/vault/assistant" };
 
   it("lets them through without asking, but still asks for any other connector", () => {
     assert.equal(decideToolUse("mcp__agentos__add_task", { project: "virtara", title: "x" }, context).decision, "allow");
