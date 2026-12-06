@@ -1,7 +1,7 @@
 import { History, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { ChatAgent, ChatMode } from "@shared/chat-types";
+import type { ChatAgent } from "@shared/chat-types";
 import { AppShell, PageLoader } from "@/components/os";
 import { PAPER_FOCUS } from "@/components/paper";
 import { useNavigationItems } from "@/config/use-navigation";
@@ -15,40 +15,27 @@ import { useChatConversation } from "./use-chat-conversation";
 import { useChatJarvis } from "./use-chat-jarvis";
 
 /**
- * Operator, as a chat: pick what kind of chat, an agent and a model, and talk to it.
+ * Operator, as a chat: pick an agent and a model, and talk to it.
  *
- * An Assistant chat is everyday help, in its own vault folder with a light
- * setup. A Coder chat works in the AgentOS project with the operator's full
- * Claude Code setup. Either reads freely and edits its own folder freely;
- * anything risky (deleting, pushing, installing, credentials, writing outside
- * its folder) pauses in the conversation for your OK. History is on the left, and "New chat" is a
+ * A chat is everyday help, in its own vault folder with a light setup. It
+ * reads freely and edits its own folder freely; anything risky (deleting,
+ * pushing, installing, credentials, writing outside its folder) pauses in the
+ * conversation for your OK. History is on the left, and "New chat" is a
  * clean slate that keeps the old conversation to come back to.
  *
  * `/operator` is a fresh chat; `/operator/chats/:chatId` is a saved one.
  * Planned Operator runs keep their own view at `/operator/runs`.
  */
 
-const SUGGESTIONS: Record<ChatMode, string[]> = {
-  assistant: [
-    "What's in my Downloads folder that I could delete?",
-    "Draft a friendly nudge to a client whose invoice is two weeks late",
-    "What happened in AI this week that I should know about?",
-    "Turn these notes into a short to-do list for tomorrow",
-  ],
-  coder: [
-    "What changed in AgentOS in the last five commits?",
-    "Find why `npm run lint` fails and fix it",
-    "Explain how worker routing decides which agent runs a job",
-    "Add a loading state to the Mail inbox",
-  ],
-};
+const SUGGESTIONS = [
+  "What's in my Downloads folder that I could delete?",
+  "Draft a friendly nudge to a client whose invoice is two weeks late",
+  "What happened in AI this week that I should know about?",
+  "Turn these notes into a short to-do list for tomorrow",
+];
 
-const EMPTY_COPY: Record<ChatMode, string> = {
-  assistant:
-    "Quick answers, drafts, the web and your files, from the agent and model you pick below. It works in its own folder in your vault, and asks before deleting, installing, touching credentials or changing anything outside it. Tell it about yourself in ABOUT-ME.md there.",
-  coder:
-    "Works on the AgentOS code with your full Claude Code setup: skills, hooks and MCP servers. It reads anything on this machine and edits the project freely; it asks before deleting, pushing, installing, touching credentials or changing files outside the project. Use /plan, /run or /ask for a planned Operator run.",
-};
+const EMPTY_COPY =
+  "Quick answers, drafts, the web and your files, from the agent and model you pick below. It works in its own folder in your vault, and asks before deleting, installing, touching credentials or changing anything outside it. Tell it about yourself in ABOUT-ME.md there.";
 
 export function OperatorChatPage() {
   const navigationItems = useNavigationItems();
@@ -125,7 +112,7 @@ function ChatWorkspace({
   const navigate = useNavigate();
   const connection = useChatStream(chatId);
   const conversation = useChatConversation({ chatId, agents, onCreated: (id) => navigate(`/operator/chats/${encodeURIComponent(id)}`) });
-  const { chat, current, messages, running, choice, mode, stop, decide } = conversation;
+  const { chat, current, messages, running, choice, stop, decide } = conversation;
   const [input, setInput] = useState("");
 
   // Follow the conversation as it grows, the way any chat does.
@@ -199,7 +186,7 @@ function ChatWorkspace({
               {chat.error.message}
             </p>
           ) : messages.length === 0 ? (
-            <EmptyChat mode={mode} onPick={setInput} />
+            <EmptyChat onPick={setInput} />
           ) : (
             <ChatThread
               messages={messages}
@@ -230,9 +217,6 @@ function ChatWorkspace({
             error={error}
             autoFocusKey={chatId ?? "new"}
             lockedAgent={current?.agent}
-            mode={mode}
-            onModeChange={conversation.setMode}
-            modeLocked={current !== undefined}
           />
         </div>
       </div>
@@ -240,13 +224,13 @@ function ChatWorkspace({
   );
 }
 
-function EmptyChat({ mode, onPick }: { mode: ChatMode; onPick: (text: string) => void }) {
+function EmptyChat({ onPick }: { onPick: (text: string) => void }) {
   return (
     <div className="pt-[8vh]">
       <h2 className="text-[24px] leading-[1.15] font-semibold tracking-[-0.015em] text-paper-moss sm:text-[24px]">What can I help with?</h2>
-      <p className="mt-2 max-w-[60ch] text-[14px] leading-6 text-paper-char">{EMPTY_COPY[mode]}</p>
+      <p className="mt-2 max-w-[60ch] text-[14px] leading-6 text-paper-char">{EMPTY_COPY}</p>
       <ul className="mt-6 grid gap-2 sm:grid-cols-2" aria-label="Suggestions">
-        {SUGGESTIONS[mode].map((suggestion) => (
+        {SUGGESTIONS.map((suggestion) => (
           <li key={suggestion}>
             <button
               type="button"

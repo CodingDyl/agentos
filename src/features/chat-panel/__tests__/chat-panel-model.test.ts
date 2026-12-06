@@ -46,7 +46,7 @@ describe("which chat a request from Jarvis goes into", () => {
   });
 
   it("starts a Claude assistant chat when the panel has none, or one without the tools", () => {
-    const fresh = { continueCurrent: false, choice: { agent: "claude", model: "claude-default" }, mode: "assistant" };
+    const fresh = { continueCurrent: false, choice: { agent: "claude", model: "claude-default" } };
     assert.deepEqual(jarvisChatTarget(agents, undefined), fresh);
     assert.deepEqual(jarvisChatTarget(agents, { agent: "codex" }), fresh);
     assert.deepEqual(jarvisChatTarget(agents, { agent: "hermes" }), fresh);

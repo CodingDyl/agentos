@@ -70,7 +70,7 @@ describe("a chat's live Claude session", () => {
     const claude = fakeClaude();
     const sessions = new LiveSessions<string>();
     const session = sessions.open("chat_a", "assistant", "sonnet", claude.start);
-    assert.equal(sessions.find("chat_a", "coder"), undefined);
+    assert.equal(sessions.find("chat_a", "text"), undefined);
     assert.equal(session.closed, true);
     assert.equal(claude.started[0].closed, true, "the old process is closed");
   });

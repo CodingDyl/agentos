@@ -145,7 +145,7 @@ describe("Codex, through its app-server", () => {
         ["Edit", "/etc/hosts"],
       ],
     );
-    assert.match(asked[1].reason, /outside the AgentOS project/);
+    assert.match(asked[1].reason, /outside the assistant.s folder/);
     assert.equal(text, "Checking. Done.");
     assert.equal(tool("c1")?.status, "done");
     assert.equal(tool("c1")?.output, "git status: ok");

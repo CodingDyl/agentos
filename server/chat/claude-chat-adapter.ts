@@ -45,9 +45,6 @@ export function modelsFromClaude(models: ReadonlyArray<{ value: string; displayN
     }));
 }
 
-/** Told once per session, on top of Claude Code's own system prompt. */
-const CHAT_SYSTEM_PROMPT = `You are chatting with the operator inside AgentOS, their personal AI operating system. Your working directory is the AgentOS repository; you can read anything on this machine and change the project. Actions the operator has to approve (deleting, pushing, installing, touching credentials, writing outside the project) pause for their decision: if one is denied, say what you would have done and continue without it. Answer conversationally; this is a chat, not a report.`;
-
 /** Told instead of the chat prompt when only text is wanted. */
 const TEXT_ONLY_SYSTEM_PROMPT = "You are answering one request from the operator inside AgentOS. Reply with text only. You have no tools: do not try to read files, run commands or browse. Follow the request's own instructions about the format of the answer.";
 
@@ -65,12 +62,9 @@ export interface ClaudeSessionSetup {
 }
 
 /**
- * How a Claude session is set up, by what the chat is for.
+ * How a Claude session is set up, by what the request is for.
  *
- * - A coder chat gets the operator's whole Claude Code setup (CLAUDE.md,
- *   skills, plugins, hooks, MCP servers) and the project's: it is their
- *   coding agent, working on AgentOS.
- * - An assistant chat gets none of it. That setup is built for coding (hooks
+ * - A chat gets none of the operator's Claude Code setup. That setup is built for coding (hooks
  *   that gate every search, plugins that insist on a skill before any reply,
  *   five MCP servers to start) and made a one-line question slow and
  *   overwrought. It keeps the built-in tools, under its own short prompt.
@@ -79,10 +73,9 @@ export interface ClaudeSessionSetup {
  *   chat policy is asked). The policy still refuses any tool call that gets
  *   through.
  */
-export function claudeSessionOptions(kind: "text" | "assistant" | "coder", assistantPrompt = ""): ClaudeSessionSetup {
+export function claudeSessionOptions(kind: "text" | "assistant", assistantPrompt = ""): ClaudeSessionSetup {
   if (kind === "text") return { tools: [], strictMcpConfig: true, settingSources: [], appendPrompt: TEXT_ONLY_SYSTEM_PROMPT };
-  if (kind === "assistant") return { strictMcpConfig: true, settingSources: [], systemPrompt: assistantPrompt };
-  return { settingSources: ["user", "project"], appendPrompt: CHAT_SYSTEM_PROMPT };
+  return { strictMcpConfig: true, settingSources: [], systemPrompt: assistantPrompt };
 }
 
 function hasPlanLogin(): boolean {
@@ -307,8 +300,8 @@ const RESULT_ERRORS: Record<string, string> = {
 export type RunClaudeTurnInput = RunTurnInput;
 
 /** The kind of session a turn needs. */
-function sessionKind(input: RunTurnInput): "text" | "assistant" | "coder" {
-  return input.policy.textOnly ? "text" : input.policy.mode === "assistant" ? "assistant" : "coder";
+function sessionKind(input: RunTurnInput): "text" | "assistant" {
+  return input.policy.textOnly ? "text" : "assistant";
 }
 
 /** The running turn, as a tool call mid-turn needs it. */
