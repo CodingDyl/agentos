@@ -87,7 +87,7 @@ export function ActiveWorkIndicator({ items }: { items: readonly ActiveWorkItem[
             ))}
           </ul>
           <Link
-            to="/#active-work"
+            to="/dashboard#active-work"
             onClick={() => setIsOpen(false)}
             className="os-focus-ring os-meta flex min-h-10 items-center justify-between border-t border-os-border px-4 text-os-muted transition-colors hover:bg-os-surface-raised hover:text-foreground"
           >

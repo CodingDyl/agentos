@@ -158,8 +158,23 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => () => queue.reset(), [queue]);
 
+  // A live call (GPT-Live) that speaks in Fish's place while it is on.
+  const liveSink = useRef<((text: string) => void) | undefined>(undefined);
+  /** Hands a finished line to the live call. False when no call is on. */
+  const toLive = useCallback((text: string): boolean => {
+    const sink = liveSink.current;
+    if (!sink) return false;
+    sink(text);
+    return true;
+  }, []);
+  const setLiveSink = useCallback((sink: ((text: string) => void) | undefined) => {
+    liveSink.current = sink;
+  }, []);
+
   const say = useCallback(
     (text: string, final: boolean) => {
+      // On a live call only whole answers are spoken, and `toLive` sends those.
+      if (liveSink.current) return;
       if (session.isMuted() || !voiceReady) return;
       for (const piece of session.feed(text, final)) queue.enqueue(piece);
     },
@@ -185,6 +200,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
         queue.reset();
         setError("Hermes could not complete that. Your words are still in the box, so you can send them again.");
         setPhase("error");
+        toLive("Hermes could not complete that.");
         return;
       }
       if (status !== "completed") {
@@ -197,7 +213,8 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
 
       if (output?.trim()) {
         // Flush what was still being written, then let the queue run dry.
-        if (voiceReady && !session.isMuted()) {
+        if (toLive(output)) setPhase("idle");
+        else if (voiceReady && !session.isMuted()) {
           say(output, true);
           queue.close();
         } else setPhase("idle");
@@ -223,11 +240,13 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
             "Hermes finished but sent back no text, and none was in its saved conversation either. Check Hermes is running and answering, or try the same question on the Agent page.",
           );
           setPhase("error");
+          toLive("Hermes finished but sent back no text.");
           return;
         }
 
         setRecoveredReply(answer);
-        if (voiceReady && !session.isMuted()) {
+        if (toLive(answer)) setPhase("idle");
+        else if (voiceReady && !session.isMuted()) {
           say(answer, true);
           queue.close();
         } else setPhase("idle");
@@ -240,7 +259,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       const line = text.trim();
       if (!line) return;
       setAnnouncement(line);
-      if (!voiceReady || session.isMuted()) {
+      if (toLive(line) || !voiceReady || session.isMuted()) {
         setPhase((current) => (current === "thinking" ? "idle" : current));
         return;
       }
@@ -248,7 +267,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       for (const piece of new SpeechStream().feed(line, true)) queue.enqueue(piece);
       queue.close();
     },
-    [queue, session, voiceReady],
+    [queue, session, toLive, voiceReady],
   );
 
   const send = useCallback(
@@ -339,6 +358,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
           session.end();
           setError(failure instanceof Error ? failure.message : "Hermes could not start the run.");
           setPhase("error");
+          toLive("Hermes could not start that.");
         });
         return;
       }
@@ -352,7 +372,8 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
             timings.mark("firstText");
             setFallbackReply(response.message.content);
             void refreshVault();
-            if (voiceReady) {
+            if (toLive(response.message.content)) setPhase("idle");
+            else if (voiceReady) {
               say(response.message.content, true);
               queue.close();
             } else setPhase("idle");
@@ -361,11 +382,12 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
             session.end();
             setError(failure.message);
             setPhase("error");
+            toLive("Hermes could not answer that.");
           },
         },
       );
     },
-    [announce, capabilities?.runs, chatAgents.data, chatPanel, pageProject, phase, projects, queue, refreshVault, run, say, sendMessage, session, timings, transcript, voiceReady, waiting],
+    [announce, capabilities?.runs, chatAgents.data, chatPanel, pageProject, phase, projects, queue, refreshVault, run, say, sendMessage, session, timings, toLive, transcript, voiceReady, waiting],
   );
 
   // A transcript sends itself unless you touch it. Send goes immediately.
@@ -664,6 +686,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
     target,
     setIntercept,
     announce,
+    setLiveSink,
     canSpeak: voiceReady && !session.isMuted(),
     pushToTalk,
     setPushToTalk,

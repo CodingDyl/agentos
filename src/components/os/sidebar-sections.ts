@@ -107,7 +107,7 @@ export function breadcrumbForPath(
 
   if (!best) {
     const [first, ...rest] = pathname.split("/").filter(Boolean);
-    if (!first) return [{ label: "Dashboard" }];
+    if (!first) return [{ label: "Home" }];
     return [{ label: capitalize(first), href: `/${first}` }, ...rest.map((segment) => ({ label: humanize(segment) }))];
   }
 

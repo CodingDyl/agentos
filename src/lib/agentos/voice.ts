@@ -1,4 +1,5 @@
-import { VoiceStatusSchema, type VoiceStatus } from "@shared/voice-types";
+import { ModelRouteDecisionSchema, type ModelRouteDecision } from "@shared/model-routing-types";
+import { LiveSessionSchema, VoiceStatusSchema, type LiveSession, type VoiceStatus } from "@shared/voice-types";
 
 /**
  * The browser's side of voice. Audio goes to the server and comes back as
@@ -77,4 +78,31 @@ export async function fetchRunOutput(runId: string): Promise<string | undefined>
   const response = await call(`/api/agent/runs/${encodeURIComponent(runId)}`);
   const body = (await response.json()) as { output?: unknown };
   return typeof body.output === "string" && body.output.trim() ? body.output : undefined;
+}
+
+/**
+ * Starts a GPT-Live call: our WebRTC offer goes to the server, which adds the
+ * OpenAI key and returns OpenAI's answer.
+ */
+export async function startLiveSession(sdp: string): Promise<LiveSession> {
+  const response = await call("/api/voice/live/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sdp }),
+  });
+  const parsed = LiveSessionSchema.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) throw new VoiceRequestError("The live call answer was unreadable.", "failed");
+  return parsed.data;
+}
+
+/** Jev's choice of model for something said on a live call. */
+export async function profileLiveRequest(text: string): Promise<ModelRouteDecision> {
+  const response = await call("/api/voice/live/route", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  const parsed = ModelRouteDecisionSchema.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) throw new VoiceRequestError("The model decision was unreadable.", "failed");
+  return parsed.data;
 }

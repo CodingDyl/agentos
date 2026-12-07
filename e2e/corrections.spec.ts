@@ -11,7 +11,7 @@ const EXPECTED = "The tax is added once";
 
 test.describe("Corrections", () => {
   test("report a correction, see it refuse to be fixed, mark it not testable, then fix it", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/dashboard");
     // Today may open on the morning check-in; it is not what this test is about.
     const skip = page.getByRole("button", { name: "Skip today", exact: true });
     await skip.waitFor({ timeout: 5_000 }).catch(() => undefined);

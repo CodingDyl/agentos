@@ -12,7 +12,7 @@ async function openDashboard(page: Page, options: { evening?: boolean } = {}) {
     now.setHours(19, 0, 0, 0);
     await page.clock.setFixedTime(now);
   }
-  await page.goto("/");
+  await page.goto("/dashboard");
   const skip = page.getByRole("button", { name: "Skip today", exact: true });
   await skip.waitFor({ timeout: 5_000 }).catch(() => undefined);
   if (await skip.isVisible()) await skip.click();

@@ -224,13 +224,27 @@ Muted text falls below AA on the Selected fill, so selected states use primary o
 
 Checked by `src/components/os/__tests__/design-tokens.test.ts`, which reads the values from `agentos.css`.
 
+## Home exception
+
+Home (`/`, `src/features/home/`) is the product's front door and the one screen that steps outside Quiet Terminal. The exception is scoped to the `.home` class in `src/features/home/home.css` and goes no further: no other screen may borrow it.
+
+Allowed on Home only:
+
+- **Glow.** The orb's canvas glow, a lit dot beside a state that is on, a soft shadow under the one primary button, and a haze behind the large word. The lit mint is `#B2F0C4`, the accent pushed slightly warmer and brighter; it is used for light, never for text.
+- **A deeper canvas,** `#0A0C0D`, so the glow has something to sit on.
+- **Capital micro-labels** in Geist Mono at 11px with wide tracking, for section names and machine states. Sentences, task titles and button labels stay in sentence case.
+- **Large display lettering:** the wordmark and the word over the orb, in Geist Sans 600 with tight tracking (no tighter than -0.04em). No condensed face is loaded, so none is used.
+- **One looping animation:** the orb. It stops when the tab is hidden, has a visible Pause motion control, and draws a still frame under `prefers-reduced-motion`.
+
+Everything else in this document still applies on Home: text contrast of at least 4.5:1 (muted text on the Home canvas is 6.8:1), the 2px focus outline on every control, one filled primary action (Start live call), 44px targets on touch, status given in words and never by colour alone (the orb is `aria-hidden` and the state is a `role="status"` sentence), real data only, and no chart without a real series behind it.
+
 ---
 
 # Information architecture
 
 AgentOS organises around the operator's work, not around the agents doing it.
 
-- **Sidebar:** `Dashboard · Inbox`, then the expandable groups **Business**, **Work**, **Memory** and **Operations**, with Compass pinned below. `src/config/navigation.ts` is the list. The Hermes console and worker jobs are reached from Operations and from the work they belong to.
+- **Sidebar:** `Home · Dashboard · Inbox`, then the expandable groups **Business**, **Work**, **Memory** and **Operations**, with Compass pinned below. `src/config/navigation.ts` is the list. The Hermes console and worker jobs are reached from Operations and from the work they belong to.
 - **Vocabulary:** the primary UI says dashboard, attention, workspaces, tasks, documents, creative, inbox. Worktrees, diffs, runs, models and providers appear only once a person drills into technical work.
 - **Workspaces** are a presentation of vault projects. Type (`Workspace type:`) and tabs (`Modules:`) live in `PROJECT.md → ## Configuration`; the type decides which tabs lead, never which exist. Everything else is under More.
 - **Agents surface in context:** on the task they hold (`Claude · Awaiting review · View`), not as a panel of their own.

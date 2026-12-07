@@ -49,7 +49,7 @@ export function DashboardPage() {
     <AppShell
       navigationItems={navigationItems}
       pageId="home"
-      activeHref="/"
+      activeHref="/dashboard"
       contextLabel={
         data?.mainFocus.project
           ? `Context / ${data.mainFocus.project}`

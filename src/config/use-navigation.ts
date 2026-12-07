@@ -47,7 +47,7 @@ export function useNavigationItems(): AppShellNavigationItem[] {
   return useMemo(
     () =>
       navigationItems.map((item) => {
-        if (item.href === "/" && attention > 0) return { ...item, badge: attention };
+        if (item.href === "/dashboard" && attention > 0) return { ...item, badge: attention };
         if (item.href === "/inbox" && needsReply > 0) return { ...item, badge: needsReply };
         if (item.href === "/traction" && tractionQueued > 0) return { ...item, badge: tractionQueued };
         if (item.href === "/finance" && financeWarnings > 0) return { ...item, badge: financeWarnings };

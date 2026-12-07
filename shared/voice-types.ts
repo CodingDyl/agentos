@@ -9,9 +9,26 @@ export const VoiceStatusSchema = z.object({
   enabled: z.boolean(),
   /** A Fish Audio key exists on the server. */
   configured: z.boolean(),
+  /** An OpenAI key exists on the server, so a GPT-Live call can start. */
+  liveConfigured: z.boolean(),
 });
 
 export type VoiceStatus = z.infer<typeof VoiceStatusSchema>;
+
+/** The browser's WebRTC offer for a GPT-Live call. The key stays on the server. */
+export const LiveSessionInputSchema = z.object({ sdp: z.string().min(1).max(200_000) });
+
+/** OpenAI's WebRTC answer, passed back to the browser. */
+export const LiveSessionSchema = z.object({
+  sdp: z.string().min(1),
+  sessionId: z.string().optional(),
+  model: z.string(),
+});
+
+export type LiveSession = z.infer<typeof LiveSessionSchema>;
+
+/** What was said on a live call, for Jev to profile before it is handed off. */
+export const LiveRouteInputSchema = z.object({ text: z.string().trim().min(1).max(2000) });
 
 export const VoiceSettingsInputSchema = z.object({ enabled: z.boolean() });
 

@@ -5,7 +5,8 @@ import { jarvisChatRoute, jarvisChatTarget, screenTitle } from "../chat-panel-mo
 
 describe("the screen a ⌘J message was sent from", () => {
   it("is named by the navigation entry its address sits under", () => {
-    assert.equal(screenTitle("/"), "Dashboard");
+    assert.equal(screenTitle("/"), "Home");
+    assert.equal(screenTitle("/dashboard"), "Dashboard");
     assert.equal(screenTitle("/inbox"), "Inbox");
     assert.equal(screenTitle("/workspaces/pantry-pilot"), "Workspaces");
     assert.equal(screenTitle("/designs/motion/abc"), "Creative");

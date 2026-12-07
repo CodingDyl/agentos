@@ -48,7 +48,8 @@ export interface ActionContext {
 }
 
 const SCREENS: readonly { label: string; href: string; hint: string; keywords: string[] }[] = [
-  { label: "Dashboard", href: "/", hint: "What matters today", keywords: ["home", "mission control", "today", "attention"] },
+  { label: "Home", href: "/", hint: "The orb and the live call", keywords: ["orb", "voice", "live call", "start"] },
+  { label: "Dashboard", href: "/dashboard", hint: "What matters today", keywords: ["mission control", "today", "attention"] },
   { label: "Inbox", href: "/inbox", hint: "Mail", keywords: ["email", "gmail", "mail"] },
   { label: "Workspaces", href: "/workspaces", hint: "All areas of work", keywords: ["projects", "portfolio"] },
   { label: "Knowledge", href: "/knowledge", hint: "Documents and decisions", keywords: ["docs", "notes", "research", "specs"] },
