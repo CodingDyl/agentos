@@ -13,8 +13,9 @@ test.describe("Home", () => {
 
     const nav = page.getByRole("complementary", { name: "Primary navigation" });
     const hrefs = await nav.getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-    expect(hrefs.indexOf("/")).toBeGreaterThanOrEqual(0);
-    expect(hrefs.indexOf("/dashboard")).toBe(hrefs.indexOf("/") + 1);
+    // The brand mark also links to `/`, so Home is the last such link.
+    expect(hrefs.lastIndexOf("/")).toBeGreaterThanOrEqual(0);
+    expect(hrefs.indexOf("/dashboard")).toBe(hrefs.lastIndexOf("/") + 1);
     await expect(nav.getByRole("link", { name: /^Home/ })).toHaveAttribute("aria-current", "page");
     await expect(nav.getByRole("link", { name: /^Dashboard/ })).not.toHaveAttribute("aria-current", "page");
   });
