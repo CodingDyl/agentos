@@ -1,19 +1,28 @@
 import express from "express";
-import { VoiceSettingsInputSchema, VoiceSpeakInputSchema, type VoiceStatus } from "../../shared/voice-types";
+import {
+  LiveRouteInputSchema,
+  LiveSessionInputSchema,
+  VoiceSettingsInputSchema,
+  VoiceSpeakInputSchema,
+  type VoiceStatus,
+} from "../../shared/voice-types";
+import { resolveModelRoute } from "../model-routing/resolve";
 import { diagnoseVoice } from "./diagnose";
 import { isFishConfigured, synthesise, transcribe, VoiceError } from "./fish";
+import { createLiveSession, isLiveConfigured } from "./live";
 import { isVoiceEnabled, setVoiceEnabled } from "./settings";
 import { toSpeechText } from "./speech-text";
 
 /**
  * Voice is transport only: it turns speech into text and text into speech.
  * The words go to Hermes through the existing `/api/agent/runs` flow, so there
- * is no voice memory, no voice task store, and no voice approval path.
+ * is no voice memory, no voice task store, and no voice approval path. A
+ * GPT-Live call is still transport only: it delegates to the same pipeline.
  */
 export const voiceRouter = express.Router();
 
 function status(): VoiceStatus {
-  return { enabled: isVoiceEnabled(), configured: isFishConfigured() };
+  return { enabled: isVoiceEnabled(), configured: isFishConfigured(), liveConfigured: isLiveConfigured() };
 }
 
 function fail(response: express.Response, error: unknown): void {
@@ -84,6 +93,35 @@ voiceRouter.post("/speak", async (request, response) => {
     response
       .set({ "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Voice-Truncated": String(speech.truncated) })
       .send(audio);
+  } catch (error) {
+    fail(response, error);
+  }
+});
+
+/** The browser's WebRTC offer in, OpenAI's answer out. The key never leaves the server. */
+voiceRouter.post("/live/session", async (request, response) => {
+  const parsed = LiveSessionInputSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({ error: "sdp is required" });
+    return;
+  }
+  try {
+    requireEnabled();
+    response.json(await createLiveSession(parsed.data.sdp));
+  } catch (error) {
+    fail(response, error);
+  }
+});
+
+/** What was said on a live call in, the model Jev would route it to out. Shown on Home. */
+voiceRouter.post("/live/route", async (request, response) => {
+  const parsed = LiveRouteInputSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({ error: "text is required" });
+    return;
+  }
+  try {
+    response.json(await resolveModelRoute({ objective: parsed.data.text }));
   } catch (error) {
     fail(response, error);
   }

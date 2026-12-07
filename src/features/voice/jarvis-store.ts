@@ -64,6 +64,11 @@ export interface JarvisApi {
   setIntercept: (intercept: JarvisIntercept | undefined) => void;
   /** Says a line on the page's behalf: shown as the reply, spoken when voice is on. */
   announce: (text: string) => void;
+  /**
+   * A live call takes over the speaking: while a sink is set, announcements
+   * and finished answers go to it as text and Fish says nothing.
+   */
+  setLiveSink: (sink: ((text: string) => void) | undefined) => void;
   /** Voice is on, configured, and not silenced for this exchange. */
   canSpeak: boolean;
   /** Hold Control to talk, let go to send. On by default; a per-browser choice. */

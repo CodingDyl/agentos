@@ -10,7 +10,7 @@ const screenshots = process.env.UPDATE_DOC_SCREENSHOTS === "1"
   : path.resolve("test-results/collective-screenshots");
 
 async function openDashboard(page: Page) {
-  await page.goto("/");
+  await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeAttached();
   const skip = page.getByRole("button", { name: "Skip today", exact: true });
   if (await skip.isVisible()) await skip.click();
@@ -66,12 +66,13 @@ test("mobile drawer traps keyboard focus, closes with Escape, and keeps routes r
   const trigger = page.getByRole("button", { name: "Open navigation", exact: true });
   await trigger.click();
   const drawer = page.getByRole("dialog", { name: "Primary navigation" });
-  const today = drawer.getByRole("link", { name: /^Dashboard/ });
-  await expect(today).toBeFocused();
+  // Home is the first destination, so focus lands there.
+  const first = drawer.getByRole("link", { name: /^Home/ });
+  await expect(first).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(drawer.getByRole("link", { name: "Compass", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(today).toBeFocused();
+  await expect(first).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
   await trigger.click();
@@ -157,10 +158,10 @@ test("a priority row opens its task, and approvals are one link away", async ({ 
   await expect(title).toBeVisible();
   await title.click();
   await expect(page).toHaveURL(/\/workspaces\//);
-  await page.goto("/");
+  await page.goto("/dashboard");
   await page.getByRole("list", { name: "Today at a glance" }).getByRole("link", { name: /approvals? waiting|No approvals waiting/ }).click();
   await expect(page).toHaveURL(/#needs-you|\/activity/);
-  await page.goto("/");
+  await page.goto("/dashboard");
   await page.getByRole("complementary", { name: "Primary navigation" }).getByRole("link", { name: /^Workspaces/ }).click();
   await expect(page).toHaveURL(/\/workspaces$/);
 });

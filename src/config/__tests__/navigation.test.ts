@@ -11,10 +11,12 @@ function labelsIn(section: string) {
 }
 
 describe("sidebar navigation", () => {
-  it("labels the home item Dashboard and keeps it on /", () => {
+  it("puts Home on / and above Dashboard, which lives on /dashboard", () => {
     const home = navigationItems.find((item) => item.href === "/");
-    assert.equal(home?.label, "Dashboard");
+    assert.equal(home?.label, "Home");
     assert.equal(home?.section ?? "primary", "primary");
+    assert.deepEqual(labelsIn("primary"), ["Home", "Dashboard", "Inbox"]);
+    assert.equal(navigationItems.find((item) => item.label === "Dashboard")?.href, "/dashboard");
   });
 
   it("does not keep a Today nav label", () => {
@@ -69,6 +71,7 @@ describe("sidebar navigation", () => {
     const hrefs = new Set(navigationItems.map((item) => item.href));
     for (const href of [
       "/",
+      "/dashboard",
       "/inbox",
       "/traction",
       "/business",

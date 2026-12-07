@@ -1,7 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { AgentPage, CommandPaletteProvider } from "@/features/agent";
 import { AppShellActionsContext, AppShellMediaContext, AppShellVoiceContext } from "@/components/os";
-import { JarvisPanel, JarvisProvider, VoiceLauncher } from "@/features/voice";
+import { JarvisPanel, JarvisProvider, LiveCallProvider, VoiceLauncher } from "@/features/voice";
 import { QuickCreateProvider, ShellActions, WorkspaceFeedbackProvider } from "@/features/workspace";
 import { ConnectorDetailPage, ConnectorsPage } from "@/features/connectors";
 import { MailPage } from "@/features/mail";
@@ -14,6 +14,7 @@ import { DeliveryPage, DeliveryWorkspacePage } from "@/features/delivery";
 import { CompassPage } from "@/features/compass";
 import { PersonasPage, StartupsPage, VenturePage } from "@/features/startups";
 import { FinancePage } from "@/features/finance";
+import { HomePage } from "@/features/home";
 import { MissionControlPage } from "@/features/mission-control";
 import { AgentDetailPage, OperationsPage } from "@/features/operations";
 import {
@@ -61,14 +62,17 @@ function App() {
         <AppShellActionsContext.Provider value={<ShellActions />}>
         {/* Above the routes so a conversation survives navigating away. */}
         <JarvisProvider>
+        {/* Inside Jarvis, above the routes: a live call survives navigating away. */}
+        <LiveCallProvider>
         <AppShellVoiceContext.Provider value={<VoiceLauncher />}>
         <AppShellMediaContext.Provider value={<MediaDock />}>
         <Routes>
+          {/* Home: the orb, the live call and the day's numbers. */}
+          <Route path="/" element={<HomePage />} />
           {/* Dashboard (nav label). Still Mission Control / Today underneath.
               `/today` keeps working for anything that bookmarked the old path. */}
-          <Route path="/" element={<MissionControlPage />} />
-          <Route path="/today" element={<Navigate to="/" replace />} />
-          <Route path="/dashboard" element={<Navigate to="/" replace />} />
+          <Route path="/dashboard" element={<MissionControlPage />} />
+          <Route path="/today" element={<Redirect to="/dashboard" />} />
           <Route path="/compass" element={<CompassPage />} />
           <Route path="/startups" element={<StartupsPage />} />
           <Route path="/startups/personas" element={<PersonasPage />} />
@@ -142,6 +146,7 @@ function App() {
         <IdeaTray />
         </AppShellMediaContext.Provider>
         </AppShellVoiceContext.Provider>
+        </LiveCallProvider>
         </JarvisProvider>
         </AppShellActionsContext.Provider>
         </ChatPanelProvider>

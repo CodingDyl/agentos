@@ -65,7 +65,7 @@ export function MissionControlPage() {
       navigationItems={navigationItems}
       // Kept as `mission-control`: visual verification routes name it.
       pageId="mission-control"
-      activeHref="/"
+      activeHref="/dashboard"
       agentState={running ? "running" : "idle"}
       agentLabel={running ? "Agents running" : "Agents idle"}
       contextLabel={data?.focus?.project ? `Context / ${data.focus.project}` : undefined}

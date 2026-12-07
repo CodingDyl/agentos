@@ -9,7 +9,7 @@ test.beforeEach(async ({ request }) => { await request.post("/api/focus/skip", {
 
 const date = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
 test("calendar starts in month, opens a selected day, and sits after today's priorities", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/dashboard");
   // The first open of a day is the check-in, over the whole page.
   const skip = page.getByRole("button", { name: "Skip today", exact: true });
   await skip.waitFor({ timeout: 5_000 }).catch(() => undefined);
@@ -36,7 +36,7 @@ test("calendar starts in month, opens a selected day, and sits after today's pri
 });
 
 test("calendar saves, moves and completes real workspace tasks", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/dashboard");
   // The first open of a day is the check-in, over the whole page.
   const skip = page.getByRole("button", { name: "Skip today", exact: true });
   await skip.waitFor({ timeout: 5_000 }).catch(() => undefined);
@@ -86,7 +86,7 @@ test("calendar edits Google events and reviews opt-in preparation suggestions", 
     await route.fulfill({ json: event });
   });
   await page.route("**/api/calendar/events/review_1/suggestions", (route) => route.fulfill({ json: { suggestions: ["Prepare the slides", "Review the agenda"] } }));
-  await page.goto("/");
+  await page.goto("/dashboard");
   // The first open of a day is the check-in, over the whole page.
   const skip = page.getByRole("button", { name: "Skip today", exact: true });
   await skip.waitFor({ timeout: 5_000 }).catch(() => undefined);

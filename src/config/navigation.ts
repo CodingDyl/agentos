@@ -12,6 +12,7 @@ import {
   Music,
   PackageCheck,
   Network,
+  Orbit,
   Plug,
   SquareTerminal,
   Target,
@@ -24,7 +25,7 @@ import type { AppShellNavigationItem } from "@/components/os";
  * Primary navigation, shared by every AgentOS screen.
  *
  * ```text
- * Dashboard · Inbox
+ * Home · Dashboard · Inbox
  * BUSINESS    Business · Traction · Finance
  * WORK        Workspaces · Delivery · Creative · Taste Vault · Operator
  * MEMORY      HUB · Memory · Knowledge
@@ -32,12 +33,14 @@ import type { AppShellNavigationItem } from "@/components/os";
  *             Music and Compass stay in the quiet footer
  * ```
  *
- * The structure is specified in DESIGN.md, Navigation. Dashboard is the old
- * Today label: same `/` route, same screen. HUB is the
+ * The structure is specified in DESIGN.md, Navigation. Home is `/`: the
+ * orb and the live call. Dashboard is the old Today screen, now at
+ * `/dashboard`. HUB is the
  * old Learning tab: same `/learning` route.
  */
 export const navigationItems: AppShellNavigationItem[] = [
-  { label: "Dashboard", href: "/", icon: LayoutDashboard, section: "primary" },
+  { label: "Home", href: "/", icon: Orbit, section: "primary" },
+  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, section: "primary" },
   { label: "Inbox", href: "/inbox", icon: Inbox, section: "primary" },
   { label: "Business", href: "/business", icon: Briefcase, section: "business" },
   { label: "Traction", href: "/traction", icon: Target, section: "business" },

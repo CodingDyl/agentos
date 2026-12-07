@@ -14,7 +14,7 @@ import { E2E_VAULT } from "../playwright.config";
 
 test.describe("Dashboard", () => {
   test("answers what today looks like and leads to the work that needs attention", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/dashboard");
 
     await expect(page.getByRole("heading", { level: 1, name: "Dashboard", exact: true })).toBeVisible();
     await expect(page.getByText(/Good (morning|afternoon|evening), Dylan/)).toBeVisible();
@@ -36,7 +36,7 @@ test.describe("Dashboard", () => {
     const nav = page.getByRole("complementary", { name: "Primary navigation" });
 
     // Automations and Activity removed from sidebar - now tabs in Operations
-    for (const label of ["Dashboard", "Inbox", "Workspaces", "Knowledge", "Creative", "Operations", "Connectors"]) {
+    for (const label of ["Home", "Dashboard", "Inbox", "Workspaces", "Knowledge", "Creative", "Operations", "Connectors"]) {
       await expect(nav.getByRole("link", { name: new RegExp(`^${label}`) })).toBeVisible();
     }
     await expect(nav.getByRole("link", { name: /^Workers$/ })).toHaveCount(0);

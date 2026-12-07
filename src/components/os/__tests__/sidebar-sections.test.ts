@@ -78,7 +78,8 @@ describe("collapsible sidebar sections", () => {
 
 describe("breadcrumbForPath", () => {
   const items = [
-    { label: "Dashboard", href: "/", section: "primary" },
+    { label: "Home", href: "/", section: "primary" },
+    { label: "Dashboard", href: "/dashboard", section: "primary" },
     { label: "Inbox", href: "/inbox", section: "primary" },
     { label: "Business", href: "/business", section: "business" },
     { label: "Workspaces", href: "/workspaces", section: "work" },
@@ -87,7 +88,8 @@ describe("breadcrumbForPath", () => {
   ];
 
   it("names the page alone when it has no group", () => {
-    assert.deepEqual(breadcrumbForPath("/", items), [{ label: "Dashboard", href: "/" }]);
+    assert.deepEqual(breadcrumbForPath("/", items), [{ label: "Home", href: "/" }]);
+    assert.deepEqual(breadcrumbForPath("/dashboard", items), [{ label: "Dashboard", href: "/dashboard" }]);
     assert.deepEqual(breadcrumbForPath("/compass", items), [{ label: "Compass", href: "/compass" }]);
   });
 
@@ -102,6 +104,11 @@ describe("breadcrumbForPath", () => {
       { label: "Workspaces", href: "/workspaces" },
       { label: "pantry-pilot" },
     ]);
+  });
+
+  it("calls the root Home, and only the root", () => {
+    assert.deepEqual(breadcrumbForPath("/", []), [{ label: "Home" }]);
+    assert.deepEqual(breadcrumbForPath("/dashboard", [{ label: "Home", href: "/", section: "primary" }]), [{ label: "Dashboard", href: "/dashboard" }]);
   });
 
   it("is never blank on a screen no navigation item claims", () => {
