@@ -160,6 +160,30 @@ describe("failure classification", () => {
     assert.equal(await reasonFor(() => jsonResponse({ choices: [] })), "failed");
   });
 
+  it("reports Hermes' own provider-failure notice as failed, not as a reply", async () => {
+    // Hermes answers 200 with this text when its model provider fails. It was
+    // read as a reply, so outreach said "not with an email AgentOS could read"
+    // while the real problem was a model OpenRouter had removed.
+    const notice =
+      "OpenRouter didn't answer after 3 attempts, it looks temporarily unavailable. Wait a minute and send /retry, or switch models with /model.\n\n" +
+      "Provider said: HTTP 404: google/gemini-2.5-flash is no longer available on OpenRouter: no provider serves this model anymore.";
+    stubFetch(() => jsonResponse({ choices: [{ message: { content: notice } }] }));
+
+    await assert.rejects(
+      sendToHermes("ping"),
+      (error: HermesError) =>
+        error instanceof HermesError &&
+        error.reason === "failed" &&
+        error.message.includes("google/gemini-2.5-flash is no longer available"),
+    );
+  });
+
+  it("still returns a normal reply that mentions a provider", async () => {
+    const content = "Provider said they would call back. The client didn't answer after 3 attempts at email.";
+    stubFetch(() => jsonResponse({ choices: [{ message: { content } }] }));
+    assert.equal(await sendToHermes("ping"), content);
+  });
+
   it("never puts the key in an error message", async () => {
     const cases = [
       () => jsonResponse({}, 401),

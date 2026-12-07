@@ -178,7 +178,24 @@ function readReplyText(payload: unknown): string {
     throw new HermesError("Hermes returned an empty response.", "failed");
   }
 
+  const providerFailure = readProviderFailure(content);
+  if (providerFailure) throw new HermesError(providerFailure, "failed");
+
   return content;
+}
+
+/**
+ * Hermes answers 200 with a chat message when its model provider fails
+ * ("OpenRouter didn't answer after 3 attempts ... Provider said: HTTP 404 ...").
+ * Read as a reply, that notice reached parsers and became "not with an email
+ * AgentOS could read". Both markers must appear, so ordinary replies pass.
+ */
+function readProviderFailure(content: string): string | undefined {
+  if (!/didn't answer after \d+ attempts/i.test(content)) return undefined;
+  const said = /^Provider said:\s*(.+)$/im.exec(content);
+  if (!said) return undefined;
+  const detail = said[1].trim().slice(0, 300).replace(/[.!?]?$/, ".");
+  return `Hermes' AI model did not answer. ${detail} Change the model in Hermes (hermes model) and try again.`;
 }
 
 /**
