@@ -24,7 +24,7 @@ import {
   outreachAddress,
 } from "../outreach/auth";
 import { isApolloConfigured, searchPeopleAtDomain } from "../outreach/apollo";
-import { isComposioConfigured } from "../composio/client";
+import { composioKeyProblem, isComposioConfigured } from "../composio/client";
 import { COMPOSIO_KEY_ENV } from "../composio/key";
 import { testComposio } from "../composio/service";
 import { isPlacesConfigured, resolveArea } from "../places/client";
@@ -529,13 +529,14 @@ export const PROBES: Record<string, Probe> = {
 
   composio: {
     async local() {
-      const configured = isComposioConfigured();
+      const problem = composioKeyProblem();
+      const configured = isComposioConfigured() && !problem;
       return {
         configured,
-        detail: configured ? undefined : `${COMPOSIO_KEY_ENV} is not set.`,
+        detail: configured ? undefined : (problem ?? `${COMPOSIO_KEY_ENV} is not set.`),
         setup: [env(COMPOSIO_KEY_ENV)],
         connectHint:
-          "Paste a project API key from platform.composio.dev. Then connect apps from the Connectors page: each one signs in on Composio's own page, so AgentOS never sees the password or token.",
+          "Paste a project API key (it starts with ak_) from platform.composio.dev, not the Connect key (ck_) from dashboard.composio.dev. Then connect apps from the Connectors page: each one signs in on Composio's own page, so AgentOS never sees the password or token.",
       };
     },
     async test() {

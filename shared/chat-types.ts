@@ -145,6 +145,8 @@ export const SendChatMessageSchema = z
     text: z.string().trim().min(1, "Say something.").max(MAX_CHAT_INPUT),
     /** Switch model for this turn onward. */
     model: z.string().min(1).max(100).optional(),
+    /** Spoken to Jarvis: Jev picks the model for this turn alone, and the chat's own model stays as it was. */
+    routed: z.boolean().optional(),
     context: ChatPageContextSchema.optional(),
   })
   .strict();

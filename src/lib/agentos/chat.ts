@@ -105,7 +105,7 @@ export function useCreateChat() {
 export function useSendChatMessage() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...input }: { id: string; text: string; model?: string; context?: ChatPageContext }) => parseChat(await request(chatPath(id, "/messages"), json(input))),
+    mutationFn: async ({ id, ...input }: { id: string; text: string; model?: string; routed?: boolean; context?: ChatPageContext }) => parseChat(await request(chatPath(id, "/messages"), json(input))),
     onSuccess: (chat) => {
       client.setQueryData(chatKey(chat.id), chat);
       void client.invalidateQueries({ queryKey: chatsKey() });

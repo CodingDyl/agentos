@@ -28,9 +28,11 @@ export interface ChatPanelValue {
   setDetail: (key: string, detail: string | undefined) => void;
   /** False on screens where the panel doesn't open (Operator is the chat already). */
   available: boolean;
+  /** Jarvis has used the chat: it stays mounted, out of sight, to send and to read replies back. */
+  working: boolean;
   /**
-   * Something said to Jarvis, for the panel's chat: opens the panel, which
-   * sends it once it is ready and lets Jarvis read the reply.
+   * Something said to Jarvis, for the panel's chat. The panel stays shut: the
+   * chat sends it once it is ready and Jarvis reads the reply.
    */
   handOff: (text: string) => void;
   /** What Jarvis handed over and the panel hasn't sent yet. */
