@@ -20,14 +20,17 @@ test.describe("Home", () => {
     await expect(nav.getByRole("link", { name: /^Dashboard/ })).not.toHaveAttribute("aria-current", "page");
   });
 
-  test("offers the live call, and says what is missing when there is no OpenAI key", async ({ page }) => {
+  test("offers hold-to-talk, and says what is missing when there is no OpenAI key", async ({ page }) => {
     await page.goto("/");
-    const start = page.getByRole("button", { name: "Start live call" });
-    await expect(start).toBeVisible();
-    await expect(start).toBeDisabled();
+    // No live call to start: you hold Ctrl, or tap to talk.
+    await expect(page.getByRole("button", { name: "Start live call" })).toHaveCount(0);
+    const talk = page.getByRole("button", { name: "Tap to talk" });
+    await expect(talk).toBeVisible();
+    await expect(talk).toBeDisabled();
+    await expect(page.getByRole("complementary", { name: "Requests and voice" })).toContainText("Hold Ctrl and speak");
     await expect(page.getByText("Add OPENAI_API_KEY to .env and restart AgentOS.")).toBeVisible();
     // The state is said in words, not only drawn.
-    await expect(page.getByRole("region", { name: "Live call" }).getByRole("status")).toHaveText("Ready · no call running");
+    await expect(page.getByRole("region", { name: "Voice activity" }).getByRole("status")).toHaveText("Ready · hold Ctrl to talk");
     await expect(page.getByRole("list", { name: "Voice status" })).toContainText("no key");
   });
 
@@ -63,7 +66,7 @@ test.describe("Home", () => {
   test("fits a phone without sideways scrolling", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/");
-    await expect(page.getByRole("button", { name: "Start live call" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tap to talk" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.locator("main").evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   });

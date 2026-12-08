@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { inferLiveActivity, type LiveSignals } from "../live-phase";
+import { IDLE_HANG_UP_MS, inferLiveActivity, shouldHangUp, type LiveSignals } from "../live-phase";
 
 const at = (signals: Partial<LiveSignals>) => inferLiveActivity({ now: 10_000, micLevel: 0, remoteLevel: 0, working: false, ...signals });
 
@@ -33,5 +33,21 @@ describe("inferLiveActivity", () => {
     assert.equal(at({ working: true }), "working");
     assert.equal(at({ working: true, micLevel: 0.4 }), "listening");
     assert.equal(at({ working: true, remoteLevel: 0.4 }), "speaking");
+  });
+});
+
+describe("shouldHangUp", () => {
+  const quiet = { now: 100_000 + IDLE_HANG_UP_MS, lastActiveAt: 100_000, activity: "idle" as const, holding: false };
+
+  it("hangs up after the idle time with nothing going on", () => {
+    assert.equal(shouldHangUp(quiet), true);
+    assert.equal(shouldHangUp({ ...quiet, now: quiet.now - 1 }), false);
+  });
+
+  it("never hangs up while you hold the key, work is out, or someone talks", () => {
+    assert.equal(shouldHangUp({ ...quiet, holding: true }), false);
+    assert.equal(shouldHangUp({ ...quiet, activity: "working" }), false);
+    assert.equal(shouldHangUp({ ...quiet, activity: "speaking" }), false);
+    assert.equal(shouldHangUp({ ...quiet, activity: "listening" }), false);
   });
 });
