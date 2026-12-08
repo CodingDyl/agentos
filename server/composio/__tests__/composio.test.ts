@@ -52,7 +52,7 @@ const CHANGE: Tool = { slug: "NOTION_CREATE_PAGE", name: "Create page", toolkit:
 const DELETE: Tool = { slug: "NOTION_DELETE_BLOCK", name: "Delete block", toolkit: { slug: "notion" }, tags: ["destructiveHint"] };
 const NOTION: Account = { id: "ca_notion", alias: "Work", status: "ACTIVE", toolkit: { slug: "notion" } };
 
-const SECRET = "ck_test_never_in_any_answer";
+const SECRET = "ak_test_never_in_any_answer";
 
 function respond(request: http.IncomingMessage, response: http.ServerResponse, raw: string): void {
   const url = new URL(request.url ?? "/", "http://x");
@@ -493,6 +493,17 @@ describe("the routes", () => {
     const response = await fetch(`${base}/toolkits`);
     assert.equal(response.status, 409);
     assert.match(((await response.json()) as { error: string }).error, /COMPOSIO_API_KEY is not set/);
+    assert.equal(seen.length, 0);
+  });
+
+  it("names a Connect key as the wrong kind, and sends it nowhere", async () => {
+    process.env.COMPOSIO_API_KEY = "ck_from_the_connect_dashboard";
+    const response = await fetch(`${base}/toolkits`);
+    assert.equal(response.status, 409);
+    const { error } = (await response.json()) as { error: string };
+    assert.match(error, /Connect key/);
+    assert.match(error, /ak_/);
+    assert.ok(!error.includes("ck_from_the_connect_dashboard"));
     assert.equal(seen.length, 0);
   });
 

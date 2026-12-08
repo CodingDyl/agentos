@@ -57,7 +57,7 @@ export function useChatConversation({
   const running = current?.status === "running";
 
   /** Resolves true once sent, so the caller can clear the box. */
-  const submit = async (text: string, start?: { choice: ModelChoice }): Promise<boolean> => {
+  const submit = async (text: string, start?: { choice: ModelChoice }, spoken = false): Promise<boolean> => {
     // `start` picks the agent for a new chat without changing the remembered choice (Jarvis wants Claude).
     if (!choice && !start) return false;
     if (!start && choice) remember(choice);
@@ -67,6 +67,8 @@ export function useChatConversation({
       // `/run`, `/plan`, `/ask`: a planned Operator run, not a message to the agent.
       const slash = parseSlashRun(text);
       if (slash) await startRun.mutateAsync({ id, ...slash });
+      // Spoken to Jarvis: Jev routes that turn, whatever the picker says.
+      else if (spoken) await send.mutateAsync({ id, text, routed: true, context: pageContext?.() });
       else await send.mutateAsync({ id, text, model: current && choice && choice.model !== current.model ? choice.model : undefined, context: pageContext?.() });
       if (!chatId) onCreated(id);
       return true;

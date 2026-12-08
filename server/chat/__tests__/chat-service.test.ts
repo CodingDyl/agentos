@@ -122,6 +122,17 @@ describe("a chat", () => {
     assert.equal((await store.readChat(chat.id))?.model, "sonnet");
   });
 
+  it("lets Jev pick the model for a spoken turn, and leaves the chat's own model alone", async () => {
+    service.setTurnRunnerForTests(agent());
+    const chat = await service.createChat({ agent: "claude", model: "default" });
+    await service.sendMessage(chat.id, { text: "Hi", routed: true });
+    await service.turnSettled(chat.id);
+
+    // The AI Stack table's model for an everyday ask, with no chat floor and nothing pinned.
+    assert.equal(calls[0].model, "haiku");
+    assert.equal((await store.readChat(chat.id))?.model, "default");
+  });
+
   it("offers Grok alongside the others", async () => {
     const agents = await service.listAgents();
     assert.deepEqual(agents.map((entry) => entry.id), ["claude", "codex", "grok", "gemini", "hermes"]);

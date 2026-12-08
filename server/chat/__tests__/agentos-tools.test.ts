@@ -71,6 +71,28 @@ describe("AgentOS's tools for a chat", () => {
     assert.match(result.text, /Added VI-007 to virtara/);
   });
 
+  it("ticks a task done through the route the task list uses", async () => {
+    answers["PATCH /api/projects/virtara/tasks/VI-007"] = { body: { taskId: "VI-007" } };
+    const result = await call("update_task", { project: "virtara", taskId: "VI-007", completed: true });
+    assert.deepEqual(seen[0], { method: "PATCH", url: "/api/projects/virtara/tasks/VI-007", body: { completed: true } });
+    assert.match(result.text, /Updated VI-007/);
+  });
+
+  it("refuses a change that changes nothing, without calling AgentOS", async () => {
+    assert.equal((await call("update_task", { project: "virtara", taskId: "VI-007" })).isError, true);
+    assert.equal((await call("update_project", { project: "virtara" })).isError, true);
+    assert.equal(seen.length, 0);
+  });
+
+  it("creates and updates a project through the Projects routes", async () => {
+    answers["POST /api/projects"] = { status: 201, body: { slug: "garden", name: "Garden" } };
+    answers["PATCH /api/projects/garden"] = { body: {} };
+    assert.match((await call("create_project", { name: "Garden", priority: "low" })).text, /Created project Garden \(slug garden\)/);
+    assert.deepEqual(seen[0], { method: "POST", url: "/api/projects", body: { name: "Garden", priority: "low" } });
+    assert.match((await call("update_project", { project: "garden", state: "paused" })).text, /Updated garden/);
+    assert.deepEqual(seen[1], { method: "PATCH", url: "/api/projects/garden", body: { state: "paused" } });
+  });
+
   it("saves an email as a draft and never sends it", async () => {
     answers["POST /api/mail/compose"] = { body: { ok: true } };
     const result = await call("draft_email", { to: ["sam@example.com"], subject: "Quote", body: "Hi Sam" });

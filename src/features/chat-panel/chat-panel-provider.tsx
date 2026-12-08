@@ -32,6 +32,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
   const [handedOff, setHandedOff] = useState<{ id: number; text: string }>();
   const handOffs = useRef(0);
   const [fromJarvis, setFromJarvis] = useState(false);
+  const [working, setWorking] = useState(false);
   const location = useLocation();
   // Operator is the chat already: the panel would be a second copy of it.
   const onOperator = location.pathname.startsWith("/operator");
@@ -61,9 +62,11 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
       handOffs.current += 1;
       setHandedOff({ id: handOffs.current, text });
       setFromJarvis(true);
-      open();
+      // Not opened: Jarvis answers aloud. ⌘J shows the chat when it is wanted.
+      setSelection(pageSelection());
+      setWorking(true);
     },
-    [open],
+    [],
   );
   const taken = useRef(0);
   const takeHandOff = useCallback((id: number) => {
@@ -109,13 +112,14 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
       details: Object.values(detailMap),
       setDetail,
       available: !onOperator,
+      working: working && !onOperator,
       handOff,
       handedOff,
       takeHandOff,
       fromJarvis,
       setFromJarvis,
     }),
-    [isOpen, onOperator, open, close, toggle, chatId, setChatId, selection, detailMap, setDetail, handOff, handedOff, takeHandOff, fromJarvis],
+    [isOpen, onOperator, open, close, toggle, chatId, setChatId, selection, detailMap, setDetail, working, handOff, handedOff, takeHandOff, fromJarvis],
   );
 
   return <ChatPanelContext.Provider value={value}>{children}</ChatPanelContext.Provider>;

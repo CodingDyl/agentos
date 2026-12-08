@@ -33,7 +33,8 @@ function snippet(text: string, limit = 60): string {
 
 export function ChatPanel() {
   const panel = useChatPanel();
-  if (!panel.isOpen) return null;
+  // Jarvis works through this chat without showing it: mounted, not open.
+  if (!panel.isOpen && !panel.working) return null;
   // Keyed by chat: a new chat starts the composer and model choice fresh.
   return <ChatPanelBody key={panel.chatId ?? "new"} />;
 }
@@ -81,8 +82,8 @@ function ChatPanelBody() {
       panel.handOff(text);
       return;
     }
-    if (!(await conversation.submit(text, target.continueCurrent ? undefined : target))) {
-      voice.jarvis.announce("I couldn't send that to the chat. The reason is under the message box.");
+    if (!(await conversation.submit(text, target.continueCurrent ? undefined : target, true))) {
+      voice.jarvis.announce("I couldn't send that to the chat. Press Command J to see why.");
     }
   };
   const voice = useChatJarvis({
@@ -115,7 +116,7 @@ function ChatPanelBody() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") panel.close();
+      if (event.key === "Escape" && panel.isOpen) panel.close();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -147,6 +148,7 @@ function ChatPanelBody() {
       id={CHAT_PANEL_ID}
       role="dialog"
       aria-label="Chat"
+      hidden={!panel.isOpen}
       className="fixed inset-y-0 right-0 z-40 flex w-[min(100vw,460px)] flex-col border-l border-paper-mist bg-paper-white text-paper-moss shadow-[var(--shadow-overlay)] motion-safe:animate-[chat-panel-in_180ms_cubic-bezier(0.16,1,0.3,1)]"
     >
       <header className="flex items-center gap-2 border-b border-paper-stone py-2.5 pr-2 pl-4">

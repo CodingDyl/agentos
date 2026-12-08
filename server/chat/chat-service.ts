@@ -256,10 +256,13 @@ export async function sendMessage(id: string, input: SendChatMessage): Promise<C
     chat.model = agent.defaultModel;
   }
 
-  const launchModel = await launchChatModel(agent, input.text, input.model ?? (chat.model === "default" ? "default" : chat.model), true);
+  // A spoken turn is routed on what was asked, by the AI Stack table as it stands.
+  const launchModel = input.routed
+    ? await launchChatModel(agent, input.text)
+    : await launchChatModel(agent, input.text, input.model ?? (chat.model === "default" ? "default" : chat.model), true);
   const setup = await chatSetup();
   // Pin the first routed model so later turns do not hop family mid-session.
-  if (!input.model && chat.model === "default" && launchModel !== "default") {
+  if (!input.routed && !input.model && chat.model === "default" && launchModel !== "default") {
     chat.model = launchModel;
   }
 

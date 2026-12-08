@@ -14,7 +14,7 @@ import { consumeGrant, RunAppActionInputSchema, SendEmailInputSchema, StartJobIn
  * added in Projects. The server runs in this process (the Agent SDK's
  * in-process MCP), so there is nothing to install or start.
  *
- * Most of it needs no OK: reading, adding a task or a note, saving an email
+ * Most of it needs no OK: reading, adding or changing a task, a project or a note, saving an email
  * as a Gmail draft, and starting an Operator run (which keeps its own plan
  * and approval). The two that act outside (send_email, start_job) are asked
  * about every time, and refuse unless the server holds the operator's OK for
@@ -213,6 +213,54 @@ export const AGENTOS_TOOLS = [
       attempt(async () => {
         const result = await agentosApi<{ taskId: string }>(`/api/projects/${encodeURIComponent(project)}/tasks`, { method: "POST", body: { title, section } });
         return `Added ${result.taskId} to ${project}: ${title}`;
+      }),
+  ),
+  tool(
+    "update_task",
+    "Change a task in a project: tick it done, reopen it, rename it, or move it between now, next and later. Get the task id from list_tasks.",
+    {
+      project: z.string().min(1).describe("Project slug from list_projects"),
+      taskId: z.string().min(1).describe("Task id from list_tasks, e.g. VI-007"),
+      title: z.string().min(1).max(300).optional(),
+      completed: z.boolean().optional().describe("true ticks it done, false reopens it"),
+      section: z.enum(["now", "next", "later"]).optional(),
+    },
+    ({ project, taskId, ...change }) =>
+      attempt(async () => {
+        if (Object.values(change).every((value) => value === undefined)) throw new AgentOSApiError("Say what to change: title, completed or section.");
+        await agentosApi(`/api/projects/${encodeURIComponent(project)}/tasks/${encodeURIComponent(taskId)}`, { method: "PATCH", body: change });
+        return `Updated ${taskId} in ${project}.`;
+      }),
+  ),
+  tool(
+    "create_project",
+    "Create a new project (workspace) in AgentOS. Only when the operator asked for a new project; check list_projects first so it isn't a duplicate.",
+    {
+      name: z.string().min(1).max(120),
+      goal: z.string().max(1000).optional().describe("What the project is for, in a sentence or two"),
+      priority: z.enum(["high", "medium", "low"]).optional(),
+    },
+    (input) =>
+      attempt(async () => {
+        const created = await agentosApi<{ slug: string; name: string }>("/api/projects", { method: "POST", body: input });
+        return `Created project ${created.name} (slug ${created.slug}).`;
+      }),
+  ),
+  tool(
+    "update_project",
+    "Change a project: its name, goal, priority, or state (active, blocked, incubating, paused, completed).",
+    {
+      project: z.string().min(1).describe("Project slug from list_projects"),
+      name: z.string().min(1).max(120).optional(),
+      goal: z.string().max(1000).optional(),
+      state: z.enum(["active", "blocked", "incubating", "paused", "completed"]).optional(),
+      priority: z.enum(["high", "medium", "low"]).optional(),
+    },
+    ({ project, ...change }) =>
+      attempt(async () => {
+        if (Object.values(change).every((value) => value === undefined)) throw new AgentOSApiError("Say what to change: name, goal, state or priority.");
+        await agentosApi(`/api/projects/${encodeURIComponent(project)}`, { method: "PATCH", body: change });
+        return `Updated ${project}.`;
       }),
   ),
   tool(

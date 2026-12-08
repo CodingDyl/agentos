@@ -39,6 +39,16 @@ export function isComposioConfigured(): boolean {
   return Boolean(process.env[COMPOSIO_KEY_ENV]?.trim());
 }
 
+/**
+ * Composio has two kinds of key. A Connect key (`ck_`) only opens Composio's
+ * own MCP server; this API refuses it as "invalid", which reads like a typo.
+ * So the wrong kind is named before anything is sent.
+ */
+export function composioKeyProblem(key = process.env[COMPOSIO_KEY_ENV]?.trim()): string | undefined {
+  if (!key?.startsWith("ck_")) return undefined;
+  return "That is a Composio Connect key (it starts with ck_), which AgentOS can't use. Paste a project API key (it starts with ak_) from platform.composio.dev: open your project, then Settings → API Keys. Apps you signed in to under Connect don't carry over, so connect them again here.";
+}
+
 function baseUrl(): string {
   return (process.env.COMPOSIO_BASE_URL?.trim() || DEFAULT_BASE).replace(/\/+$/, "");
 }
@@ -68,6 +78,8 @@ async function call<T>(
   if (!isConnectorEnabled("composio")) throw new ComposioUnavailableError(connectorOffReason("Composio"));
   const key = process.env[COMPOSIO_KEY_ENV]?.trim();
   if (!key) throw new ComposioUnavailableError(`${COMPOSIO_KEY_ENV} is not set. Add it in Connectors → Composio.`);
+  const problem = composioKeyProblem(key);
+  if (problem) throw new ComposioUnavailableError(problem);
 
   const url = new URL(`${baseUrl()}${route}`);
   for (const [name, value] of Object.entries(init.query ?? {})) {
