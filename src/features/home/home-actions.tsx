@@ -1,15 +1,14 @@
-import { ArrowRight, ArrowUpRight, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, ArrowUpRight, Mic, PhoneOff, Send } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useJarvis, useLiveCall } from "@/features/voice";
 import { useSkills } from "@/lib/agentos/skills";
 import { CALL_BLOCKER_TEXT, callBlocker, formatCallTime, isCallOn } from "./home-model";
 
 /**
- * The right rail: things to ask for, and the call itself.
+ * The right rail: things to ask for, and the voice.
  *
  * A quick request is a sentence handed to Jarvis, exactly as if it had been
- * said. On a live call the answer is spoken; otherwise the ⌘J chat takes it.
+ * said. While the voice line is open the answer is spoken; otherwise the ⌘J chat takes it.
  * Each one maps to a tool that chat really has (agenda, mail, projects and
  * tasks, invoices), so none of them promises something AgentOS can't do.
  */
@@ -52,7 +51,7 @@ function QuickRequests({ spoken }: { spoken: boolean }) {
           </button>
         ))}
       </div>
-      <p className="home-call-note">{spoken ? "Answered aloud on the call." : "Answered in the chat panel."}</p>
+      <p className="home-call-note">{spoken ? "Answered aloud." : "Answered in the chat panel."}</p>
       <Link to="/connectors" className="home-skills os-focus-ring">
         Browse all skills
         <span className="home-skills-count">
@@ -67,18 +66,8 @@ function QuickRequests({ spoken }: { spoken: boolean }) {
 function Voice() {
   const call = useLiveCall();
   const jarvis = useJarvis();
-  const [starting, setStarting] = useState(false);
   const on = isCallOn(call.phase);
-  const blocker = on ? undefined : callBlocker({ available: call.available, voice: jarvis.voice, statusError: jarvis.voiceStatusError });
-
-  const start = () => {
-    setStarting(true);
-    // A failure is reported by the call itself, as `error`.
-    void call
-      .start()
-      .catch(() => undefined)
-      .finally(() => setStarting(false));
-  };
+  const blocker = call.available ? undefined : callBlocker({ available: call.available, voice: jarvis.voice, statusError: jarvis.voiceStatusError });
 
   return (
     <section className="home-block" aria-labelledby="home-voice-title">
@@ -86,58 +75,57 @@ function Voice() {
         <h2 id="home-voice-title" className="home-label">
           Voice
         </h2>
-      </div>
-
-      {on ? (
-        <>
-          <p className="home-label">{call.phase === "connecting" ? "Connecting" : "On a call"}</p>
-          <span className="home-call-timer" role="timer" aria-label="Call length">
+        {on ? (
+          <span className="home-call-timer" role="timer" aria-label="Line open for">
             {formatCallTime(call.seconds)}
           </span>
-          <div className="home-call-row">
-            <button type="button" className="home-outline os-focus-ring" data-align="centre" aria-pressed={call.muted} onClick={() => call.setMuted(!call.muted)}>
-              {call.muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
-              {call.muted ? "Unmute" : "Mute"}
-            </button>
-            <button type="button" className="home-outline os-focus-ring" data-align="centre" onClick={call.stop}>
-              <PhoneOff aria-hidden="true" />
-              End call
-            </button>
-          </div>
-          <p className="home-call-note" role="status">
-            {call.muted ? "Your microphone is muted." : "Hands-free. Just talk."}
-          </p>
-        </>
-      ) : (
-        <>
-          <p className="home-plain">Talk to AgentOS hands-free. Jev picks the model for each request.</p>
-          <button type="button" className="home-primary os-focus-ring" disabled={Boolean(blocker) || starting} aria-describedby={blocker ? "home-call-blocker" : undefined} onClick={start}>
-            <Phone aria-hidden="true" />
-            {starting ? "Starting…" : "Start live call"}
-          </button>
-          {call.error ? (
-            <p className="home-call-note" data-tone="error" role="alert">
-              The call failed: {call.error}
-            </p>
-          ) : null}
-          {blocker ? (
-            <p id="home-call-blocker" className="home-call-note">
-              {blocker === "no-key" ? (
-                <>
-                  Add <code>OPENAI_API_KEY</code> to <code>.env</code> and restart AgentOS.
-                </>
-              ) : (
-                CALL_BLOCKER_TEXT[blocker]
-              )}
-            </p>
-          ) : null}
-          {blocker === "switched-off" ? (
-            <button type="button" className="home-outline os-focus-ring" data-align="centre" style={{ width: "100%", marginTop: 8 }} onClick={() => jarvis.setVoiceOn(true)}>
-              Switch voice on
-            </button>
-          ) : null}
-        </>
-      )}
+        ) : null}
+      </div>
+
+      <p className="home-plain">
+        Hold <kbd className="home-kbd">Ctrl</kbd> and speak. Let go and AgentOS answers. Jev picks the model for each request.
+      </p>
+      <button
+        type="button"
+        className="home-primary os-focus-ring"
+        disabled={Boolean(blocker)}
+        aria-pressed={call.holding}
+        aria-describedby={blocker ? "home-call-blocker" : undefined}
+        onClick={call.toggleTalk}
+      >
+        {call.holding ? <Send aria-hidden="true" /> : <Mic aria-hidden="true" />}
+        {call.holding ? (call.phase === "connecting" ? "Connecting… keep talking" : "Tap to send") : "Tap to talk"}
+      </button>
+      {on && !call.holding ? (
+        <button type="button" className="home-outline os-focus-ring" data-align="centre" style={{ width: "100%", marginTop: 8 }} onClick={call.stop}>
+          <PhoneOff aria-hidden="true" />
+          Hang up now
+        </button>
+      ) : null}
+      <p className="home-call-note" role="status">
+        {on ? "The line hangs up by itself after 90 seconds of quiet." : ""}
+      </p>
+      {call.error ? (
+        <p className="home-call-note" data-tone="error" role="alert">
+          Voice failed: {call.error}
+        </p>
+      ) : null}
+      {blocker ? (
+        <p id="home-call-blocker" className="home-call-note">
+          {blocker === "no-key" ? (
+            <>
+              Add <code>OPENAI_API_KEY</code> to <code>.env</code> and restart AgentOS.
+            </>
+          ) : (
+            CALL_BLOCKER_TEXT[blocker]
+          )}
+        </p>
+      ) : null}
+      {blocker === "switched-off" ? (
+        <button type="button" className="home-outline os-focus-ring" data-align="centre" style={{ width: "100%", marginTop: 8 }} onClick={() => jarvis.setVoiceOn(true)}>
+          Switch voice on
+        </button>
+      ) : null}
     </section>
   );
 }

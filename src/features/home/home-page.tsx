@@ -80,7 +80,7 @@ function HomeCentre() {
   const liveReady = jarvis.voice?.liveConfigured;
 
   return (
-    <section className="home-centre" aria-label="Live call">
+    <section className="home-centre" aria-label="Voice activity">
       <ul className="home-states" aria-label="Voice status">
         <li className="home-state home-label">
           <span className="home-dot" data-on={voiceOn === true} aria-hidden="true" />
@@ -95,7 +95,7 @@ function HomeCentre() {
         {on ? (
           <li className="home-state home-label">
             <span className="home-dot" data-on="true" aria-hidden="true" />
-            Call
+            Line
             <span className="home-state-value">{formatCallTime(call.seconds)}</span>
           </li>
         ) : null}
@@ -106,11 +106,11 @@ function HomeCentre() {
         {/* The same state is said in the status line below, so this is for the eye only. */}
         <div className="home-word" aria-hidden="true">
           <span className="home-word-big">{orbWord(call.phase, call.route)}</span>
-          <span className="home-label home-word-caption">{call.phase === "working" && call.route ? "Routed model · working" : on ? "Live call" : "AgentOS voice"}</span>
+          <span className="home-label home-word-caption">{call.phase === "working" && call.route ? "Routed model · working" : on ? "Voice line open" : "AgentOS voice"}</span>
         </div>
       </div>
 
-      <ul className="home-chips" aria-label="Call state">
+      <ul className="home-chips" aria-label="Voice state">
         {PHASE_CHIPS.map((chip) => {
           const isCurrent = chip.phase === current;
           return (

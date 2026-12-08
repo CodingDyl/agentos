@@ -30,3 +30,18 @@ export function inferLiveActivity(signals: LiveSignals): LiveActivity {
   if (micLevel > LISTENING_LEVEL || (lastHeardAt !== undefined && now - lastHeardAt < HEARD_HOLD_MS)) return "listening";
   return working ? "working" : "idle";
 }
+
+/**
+ * A hold-to-talk call hangs itself up after this long with nothing going on,
+ * so an open line does not run (and cost) in the background.
+ */
+export const IDLE_HANG_UP_MS = 90_000;
+
+/**
+ * True once the call has been quiet for `IDLE_HANG_UP_MS`: you are not
+ * holding the key, nothing is being worked on, and nobody is talking.
+ */
+export function shouldHangUp({ now, lastActiveAt, activity, holding }: { now: number; lastActiveAt: number; activity: LiveActivity; holding: boolean }): boolean {
+  if (holding || activity !== "idle") return false;
+  return now - lastActiveAt >= IDLE_HANG_UP_MS;
+}

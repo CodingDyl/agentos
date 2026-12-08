@@ -2,6 +2,7 @@ import { MicOff } from "lucide-react";
 import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { useJarvis } from "./jarvis-store";
+import { useOptionalLiveCall } from "./live-call-store";
 import { useVoiceControl } from "./use-voice-control";
 import { PHASE_LABEL, VOICE_TOGGLE_EVENT } from "./voice-model";
 import { VoiceBars } from "./voice-bars";
@@ -14,7 +15,12 @@ export function VoiceLauncher() {
   const jarvis = useJarvis();
   const control = useVoiceControl();
   const { toggle } = control;
-  const busy = jarvis.phase !== "idle" && jarvis.phase !== "error";
+  const live = useOptionalLiveCall();
+  // While you hold Control for GPT-Live, the bar shows it is listening.
+  const liveTalking = live?.available === true && live.holding;
+  const phase = liveTalking ? "listening" : jarvis.phase;
+  const level = liveTalking ? live.level : jarvis.level;
+  const busy = phase !== "idle" && phase !== "error";
 
   useEffect(() => {
     const onToggle = () => toggle();
@@ -33,15 +39,15 @@ export function VoiceLauncher() {
           type="button"
           onClick={toggle}
           aria-pressed={control.listening}
-          aria-label={`Jarvis, ${PHASE_LABEL[jarvis.phase]}`}
+          aria-label={`Jarvis, ${PHASE_LABEL[phase]}`}
           title={control.caption}
           className={cn(
             "os-focus-ring inline-flex min-h-10 max-w-52 cursor-pointer items-center gap-2 rounded-md bg-selected px-2.5 text-[13px] leading-5 text-foreground transition-colors duration-150",
           )}
         >
           <MicOff className="size-[18px] shrink-0" strokeWidth={1.5} aria-hidden="true" />
-          <VoiceBars phase={jarvis.phase} level={jarvis.level} width={48} height={18} />
-          <span className="truncate max-lg:hidden">{PHASE_LABEL[jarvis.phase]}</span>
+          <VoiceBars phase={phase} level={level} width={48} height={18} />
+          <span className="truncate max-lg:hidden">{PHASE_LABEL[phase]}</span>
         </button>
       ) : null}
     </span>

@@ -6,11 +6,17 @@ import { useJarvis } from "./jarvis-store";
 import { LiveCall } from "./live-call";
 import { LiveCallContext, type LiveCallApi, type LiveCallPhase } from "./live-call-store";
 import type { LiveEvent } from "./live-events";
-import { inferLiveActivity } from "./live-phase";
+import { inferLiveActivity, shouldHangUp } from "./live-phase";
 import { LiveTranscript } from "./live-transcript";
+import { PushToTalk } from "./push-to-talk";
 
 /**
- * A hands-free GPT-Live call in front of Jarvis.
+ * GPT-Live as Jarvis's voice, hold to talk.
+ *
+ * Hold Control and speak; let go and GPT-Live answers. The microphone is open
+ * to GPT-Live only while you hold the key. The line opens on the first press,
+ * stays up between turns so the next one is instant, and hangs itself up after
+ * `IDLE_HANG_UP_MS` of quiet.
  *
  * GPT-Live only talks. When it hands a request over, what you said goes
  * through `jarvis.send` (the same ⌘J chat, page intercepts and Hermes
@@ -35,7 +41,7 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
   const available = voice?.enabled === true && voice.liveConfigured;
 
   const [phase, setPhase] = useState<LiveCallPhase>("off");
-  const [muted, setMutedState] = useState(false);
+  const [holding, setHolding] = useState(false);
   const [level, setLevel] = useState(0);
   const [heard, setHeard] = useState("");
   const [said, setSaid] = useState("");
@@ -46,6 +52,8 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
   // The call in progress and its bookkeeping. None of it is read during render.
   const call = useRef<LiveCall | undefined>(undefined);
   const ticker = useRef<number | undefined>(undefined);
+  /** Read by callbacks that outlive a render: is the key held right now? */
+  const holdingNow = useRef(false);
   const live = useRef({
     transcript: new LiveTranscript(),
     /** The request GPT-Live is waiting on; answers are said on its behalf. */
@@ -65,13 +73,15 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
     latestJarvis.current.setLiveSink(undefined);
     live.current.delegation = undefined;
     live.current.working = false;
+    holdingNow.current = false;
+    setHolding(false);
     setPhase(failure ? "error" : "off");
     setError(failure);
     setLevel(0);
     setSeconds(0);
   }, []);
 
-  const start = useCallback(async () => {
+  const connect = useCallback(async () => {
     if (call.current || !available) return;
 
     const state = live.current;
@@ -129,8 +139,8 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
 
     const active = new LiveCall({ onEvent, onDropped: (message) => end(message) });
     call.current = active;
-    active.setMuted(false);
-    setMutedState(false);
+    // The microphone is open only while the key is held, from the first frame.
+    active.setMuted(!holdingNow.current);
     setError(undefined);
     setHeard("");
     setSaid("");
@@ -156,6 +166,7 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
     if (call.current !== active) return;
 
     const startedAt = Date.now();
+    let lastActiveAt = startedAt;
     setPhase("idle");
     ticker.current = window.setInterval(() => {
       const now = Date.now();
@@ -168,6 +179,11 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
         lastSaidAt: state.lastSaidAt,
         working: state.working,
       });
+      if (holdingNow.current || activity !== "idle") lastActiveAt = now;
+      if (shouldHangUp({ now, lastActiveAt, activity, holding: holdingNow.current })) {
+        end();
+        return;
+      }
       setPhase(activity);
       // Two decimals: equal values are skipped by React, so silence costs no renders.
       setLevel(Math.round((activity === "speaking" ? remote : mic) * 100) / 100);
@@ -184,17 +200,58 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
     }
   }, [end]);
 
-  const setMuted = useCallback((on: boolean) => {
-    call.current?.setMuted(on);
-    setMutedState(on);
+  const beginTalk = useCallback(() => {
+    if (!available || holdingNow.current) return;
+    holdingNow.current = true;
+    setHolding(true);
+    if (call.current) call.current.setMuted(false);
+    else void connect();
+  }, [available, connect]);
+
+  const endTalk = useCallback(() => {
+    if (!holdingNow.current) return;
+    holdingNow.current = false;
+    setHolding(false);
+    call.current?.setMuted(true);
   }, []);
+
+  const toggleTalk = useCallback(() => (holdingNow.current ? endTalk() : beginTalk()), [beginTalk, endTalk]);
+
+  // Hold Control to talk. The rules (held alone, not a shortcut, focus lost)
+  // are the same ones Jarvis used with Fish; see push-to-talk.ts.
+  const talk = useRef({ beginTalk, endTalk });
+  useEffect(() => {
+    talk.current = { beginTalk, endTalk };
+  }, [beginTalk, endTalk]);
+
+  useEffect(() => {
+    if (!available) return;
+    const ptt = new PushToTalk({
+      start: () => talk.current.beginTalk(),
+      // GPT-Live decides whether what it heard was speech; a slip is just a short silence.
+      finish: () => talk.current.endTalk(),
+      cancel: () => talk.current.endTalk(),
+    });
+    const down = (event: KeyboardEvent) => ptt.keyDown(event);
+    const up = (event: KeyboardEvent) => ptt.keyUp(event);
+    const blur = () => ptt.blur();
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", blur);
+      ptt.blur();
+    };
+  }, [available]);
 
   // Leaving the app (or losing the provider) hangs up.
   useEffect(() => () => end(), [end]);
 
   const api = useMemo<LiveCallApi>(
-    () => ({ available, phase, start, stop, muted, setMuted, level, heard, said, route, error, seconds }),
-    [available, phase, start, stop, muted, setMuted, level, heard, said, route, error, seconds],
+    () => ({ available, phase, holding, beginTalk, endTalk, toggleTalk, stop, level, heard, said, route, error, seconds }),
+    [available, phase, holding, beginTalk, endTalk, toggleTalk, stop, level, heard, said, route, error, seconds],
   );
 
   return <LiveCallContext.Provider value={api}>{children}</LiveCallContext.Provider>;

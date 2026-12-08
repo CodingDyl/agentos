@@ -60,6 +60,8 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   const voiceQuery = useQuery({ queryKey: ["agentos", "voice", "status"], queryFn: getVoiceStatus, staleTime: 60_000, retry: 0 });
   const voice = voiceQuery.data;
   const voiceReady = voice?.enabled === true && voice.configured;
+  // With an OpenAI key, GPT-Live is the voice and owns hold-Control (live-call-context).
+  const liveVoice = voice?.enabled === true && voice.liveConfigured;
 
   const [isOpen, setIsOpen] = useState(false);
   const [phase, setPhase] = useState<VoicePhase>("idle");
@@ -509,7 +511,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   }, [phase, beginListening, handleRecorded, recorder, silence]);
 
   useEffect(() => {
-    if (!pushToTalk || !voiceReady) return;
+    if (!pushToTalk || !voiceReady || liveVoice) return;
     // A recording that is still being opened when Control is let go must be
     // stopped once it exists, not left running.
     let opening: Promise<boolean> | undefined;
@@ -556,7 +558,7 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("blur", blur);
       ptt.blur();
     };
-  }, [pushToTalk, voiceReady]);
+  }, [pushToTalk, voiceReady, liveVoice]);
 
   const setPushToTalk = useCallback((on: boolean) => {
     setPushToTalkState(on);

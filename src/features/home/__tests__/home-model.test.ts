@@ -55,9 +55,9 @@ describe("the state in words", () => {
   });
 
   it("carries the failure into the status line", () => {
-    assert.equal(phaseSentence("error", "The microphone was refused."), "Call failed · The microphone was refused.");
-    assert.equal(phaseSentence("error"), "Call failed");
-    assert.equal(phaseSentence("off"), "Ready · no call running");
+    assert.equal(phaseSentence("error", "The microphone was refused."), "Voice failed · The microphone was refused.");
+    assert.equal(phaseSentence("error"), "Voice failed");
+    assert.equal(phaseSentence("off"), "Ready · hold Ctrl to talk");
   });
 
   it("counts connecting as a call that is on, and a failure as one that is not", () => {

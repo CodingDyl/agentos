@@ -1,4 +1,5 @@
 import { useJarvis } from "./jarvis-store";
+import { useOptionalLiveCall } from "./live-call-store";
 import { PHASE_LABEL } from "./voice-model";
 
 /**
@@ -10,6 +11,28 @@ import { PHASE_LABEL } from "./voice-model";
  */
 export function useVoiceControl() {
   const jarvis = useJarvis();
+  const live = useOptionalLiveCall();
+  // GPT-Live is the voice whenever it can be: tap to talk, tap again to send.
+  if (live?.available) {
+    const caption = live.holding
+      ? live.phase === "connecting"
+        ? "Connecting. Keep talking"
+        : "Listening. Let go of Ctrl to send"
+      : live.phase === "error" && live.error
+        ? `Voice failed: ${live.error}`
+        : live.phase === "working"
+          ? "Working on it"
+          : live.phase === "speaking"
+            ? "Speaking"
+            : "Ready. Hold Ctrl to talk";
+    return {
+      caption,
+      listening: live.holding,
+      panelOpen: jarvis.isOpen,
+      toggle: live.toggleTalk,
+      togglePanel: jarvis.isOpen ? jarvis.close : jarvis.open,
+    };
+  }
   const canRecord = jarvis.voice?.enabled === true && jarvis.voice.configured;
   const caption =
     jarvis.voice?.enabled === false

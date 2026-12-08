@@ -61,9 +61,9 @@ export function orbWord(phase: OrbPhase, route?: Pick<ModelRouteDecision, "model
 export function phaseSentence(phase: OrbPhase, error?: string): string {
   switch (phase) {
     case "connecting":
-      return "Connecting the call";
+      return "Opening the voice line";
     case "idle":
-      return "On a call · waiting for you";
+      return "Line open · hold Ctrl to talk";
     case "listening":
       return "Listening to you";
     case "working":
@@ -71,9 +71,9 @@ export function phaseSentence(phase: OrbPhase, error?: string): string {
     case "speaking":
       return "Speaking";
     case "error":
-      return error ? `Call failed · ${error}` : "Call failed";
+      return error ? `Voice failed · ${error}` : "Voice failed";
     default:
-      return "Ready · no call running";
+      return "Ready · hold Ctrl to talk";
   }
 }
 
@@ -122,8 +122,8 @@ export const CALL_BLOCKER_TEXT: Record<CallBlocker, string> = {
   checking: "Checking voice…",
   "status-unreadable": "Voice status couldn't be read. Check that the AgentOS server is running.",
   "no-key": "Add OPENAI_API_KEY to .env and restart AgentOS.",
-  "switched-off": "Voice is switched off. Switch it on to start a call.",
-  unavailable: "A live call can't start right now.",
+  "switched-off": "Voice is switched off. Switch it on to talk.",
+  unavailable: "Voice can't start right now.",
 };
 
 /** How many of `segments` are lit for a share of 0..1. Anything above zero lights one. */
