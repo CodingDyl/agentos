@@ -50,6 +50,7 @@ const catalog = {
 async function answerFromFixtures(page: Page) {
   const patches: unknown[] = [];
   const searches: string[] = [];
+  const limits: (string | null)[] = [];
   await page.route("**/api/composio/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -61,6 +62,7 @@ async function answerFromFixtures(page: Page) {
     if (url.pathname.endsWith("/categories")) return route.fulfill({ json: { categories: [{ id: "crm", name: "CRM" }] } });
     if (url.pathname.endsWith("/toolkits")) {
       searches.push(url.searchParams.get("search") ?? "");
+      limits.push(url.searchParams.get("limit"));
       if (url.searchParams.get("search") === "zzz") return route.fulfill({ json: { items: [], total: 0 } });
       if (url.searchParams.get("search") === "custom") return route.fulfill({ json: { items: [{ slug: "acme", name: "Acme", noAuth: false }], total: 1 } });
       return route.fulfill({ json: url.searchParams.get("cursor") ? { items: [{ slug: "github", name: "GitHub", noAuth: false }], total: 1728 } : catalog });
@@ -71,7 +73,7 @@ async function answerFromFixtures(page: Page) {
     }
     return route.fulfill({ status: 404, json: { error: "unexpected" } });
   });
-  return { patches, searches };
+  return { patches, searches, limits };
 }
 
 test.describe("Composio on Connectors", () => {
@@ -118,16 +120,27 @@ test.describe("Composio on Connectors", () => {
   });
 
   test("searches the catalog and starts a sign-in in a new tab", async ({ page, context }) => {
-    const { searches } = await answerFromFixtures(page);
+    const { searches, limits } = await answerFromFixtures(page);
     await page.goto("/connectors#composio");
     const section = page.getByRole("region", { name: "Apps through Composio" });
 
-    await expect(section.getByText(/^1\s728 apps$/)).toBeVisible();
+    await expect(section.getByText(/^1–3 of 1\s728 apps$/)).toBeVisible();
+    // Five at a time, the most used first: the page never holds a long list.
+    expect(limits).toEqual(["5"]);
     await expect(section.getByRole("listitem").filter({ hasText: "Pages, databases and notes." }).getByText("Connected")).toBeVisible();
     await expect(section.getByText("No sign-in needed")).toBeVisible();
 
-    await section.getByRole("button", { name: "Show more" }).click();
+    await expect(section.getByRole("button", { name: "Previous" })).toBeDisabled();
+    await section.getByRole("button", { name: "Next" }).click();
     await expect(section.getByText("GitHub")).toBeVisible();
+    // The next page replaces the last one, it is not added under it.
+    await expect(section.getByText("Hacker News")).toHaveCount(0);
+    await section.getByRole("button", { name: "Previous" }).click();
+    await expect(section.getByText("Hacker News")).toBeVisible();
+
+    await section.getByRole("radiogroup", { name: "Apps per page" }).getByRole("radio", { name: "10" }).click();
+    await expect.poll(() => limits.at(-1)).toBe("10");
+    await section.getByRole("radiogroup", { name: "Apps per page" }).getByRole("radio", { name: "5" }).click();
 
     await page.route("https://example.com/**", (route) => route.fulfill({ body: "Composio sign-in" }));
     const popup = context.waitForEvent("page");
