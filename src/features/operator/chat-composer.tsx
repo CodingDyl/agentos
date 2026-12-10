@@ -1,12 +1,20 @@
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Square, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent } from "react";
-import { MAX_CHAT_INPUT, type ChatAgent } from "@shared/chat-types";
+import { MAX_CHAT_INPUT, type ChatAgent, type ChatPermissionLevel } from "@shared/chat-types";
 import { PaperButton } from "@/components/paper";
+import { useChatPermissionLevel, useSetChatPermissionLevel } from "@/lib/agentos/chat";
 import type { ModelChoice } from "./chat-model";
 
+/** The three permission levels, as the picker names them. */
+const PERMISSION_OPTIONS: readonly { level: ChatPermissionLevel; label: string }[] = [
+  { level: "ask", label: "Ask about everything" },
+  { level: "cautious", label: "Cautious: ask if risky" },
+  { level: "full", label: "Full permission: never ask" },
+];
+
 /**
- * Where you type, which agent and model answer, and
- * the stop button.
+ * Where you type, which agent and model answer, how much they do without
+ * asking, and the stop button.
  *
  * The model can change mid-chat: the next turn uses the new one and the
  * conversation carries on. Enter sends, Shift+Enter is a new line, as in any
@@ -48,6 +56,9 @@ export function ChatComposer({
 }) {
   const inputId = useId();
   const modelId = useId();
+  const permissionId = useId();
+  const permission = useChatPermissionLevel();
+  const setPermission = useSetChatPermissionLevel();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const agent = agents.find((entry) => entry.id === choice?.agent);
   const unavailable = agent && !agent.available ? agent.unavailableReason ?? `${agent.name} isn't available.` : undefined;
@@ -129,6 +140,25 @@ export function ChatComposer({
             ))}
           </select>
 
+          <label htmlFor={permissionId} className="sr-only">
+            Permissions
+          </label>
+          <select
+            id={permissionId}
+            value={permission.data ?? ""}
+            onChange={(event) => setPermission.mutate(event.currentTarget.value as ChatPermissionLevel)}
+            disabled={permission.data === undefined || setPermission.isPending}
+            title="How much the agent, and Jarvis, does without asking you. It applies to every chat, from the next message."
+            className="min-h-8 max-w-[60vw] cursor-pointer border border-paper-mist bg-paper-white px-2 text-[13px] font-medium text-paper-moss disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {permission.data === undefined ? <option value="">Permissions…</option> : null}
+            {PERMISSION_OPTIONS.map((option) => (
+              <option key={option.level} value={option.level}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+
           <p className="hidden min-w-0 flex-1 truncate text-[13px] text-paper-sage md:block">
             {agent?.models.find((model) => model.id === choice?.model)?.hint}
           </p>
@@ -149,6 +179,17 @@ export function ChatComposer({
       {unavailable || error ? (
         <p role="alert" className="mt-2 text-[13px] text-paper-flame-deep">
           {error ?? unavailable}
+        </p>
+      ) : null}
+      {setPermission.isError ? (
+        <p role="alert" className="mt-2 text-[13px] text-paper-flame-deep">
+          The permission level did not change: {setPermission.error.message}
+        </p>
+      ) : null}
+      {permission.data === "full" ? (
+        <p className="mt-2 flex items-start gap-1.5 text-[13px] text-paper-flame-deep">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          Full permission is on. Nothing is asked about: commands, deleting files and sending email all go ahead.
         </p>
       ) : null}
       <AgentAvailability agents={agents} />

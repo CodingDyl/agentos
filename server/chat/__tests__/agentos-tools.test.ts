@@ -3,9 +3,10 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { z } from "zod";
-import { AGENTOS_TOOLS, toolDisplayName, UNTRUSTED_NOTE } from "../agentos-tools";
+import fs from "node:fs";
+import { AGENTOS_API_AREAS, AGENTOS_TOOLS, toolDisplayName, UNTRUSTED_NOTE } from "../agentos-tools";
 import { clearGrants, grantAction } from "../confirmed-actions";
-import { decideToolUse, summariseToolInput } from "../chat-permission-policy";
+import { AGENTOS_READ_TOOLS, decideToolUse, summariseToolInput } from "../chat-permission-policy";
 
 /**
  * AgentOS's tools for a chat, against a stand-in AgentOS API: each tool must
@@ -101,7 +102,7 @@ describe("AgentOS's tools for a chat", () => {
     assert.equal(seen[0].method, "GET");
     assert.equal(seen[0].url, `/api/calendar/events?from=${encodeURIComponent("2026-12-29T00:00:00+02:00")}&to=${encodeURIComponent("2027-01-03T00:00:00+02:00")}`);
     assert.match(result.text, /Dentist/);
-    assert.equal(decideToolUse("mcp__agentos__list_calendar_events", {}, { projectRoot: "/tmp" }).decision, "allow");
+    assert.equal(decideToolUse("mcp__agentos__list_calendar_events", {}, { projectRoot: "/tmp", level: "cautious" }).decision, "allow");
   });
 
   it("says why when the calendar is not connected, instead of an empty list", async () => {
@@ -120,7 +121,7 @@ describe("AgentOS's tools for a chat", () => {
       body: { title: "Cape Town", start: "2026-12-29", end: "2027-01-03", allDay: true, description: "", location: "", timeZone: "Africa/Johannesburg" },
     });
     assert.match(result.text, /Added "Cape Town" to the calendar/);
-    assert.equal(decideToolUse("mcp__agentos__create_calendar_event", {}, { projectRoot: "/tmp" }).decision, "allow");
+    assert.equal(decideToolUse("mcp__agentos__create_calendar_event", {}, { projectRoot: "/tmp", level: "cautious" }).decision, "allow");
   });
 
   it("adds no event when Connectors says an agent needs the operator's OK", async () => {
@@ -286,7 +287,7 @@ describe("AgentOS's tools for a chat", () => {
 });
 
 describe("AgentOS's tools under the chat policy", () => {
-  const context = { projectRoot: "/vault/assistant" };
+  const context = { projectRoot: "/vault/assistant", level: "cautious" as const };
 
   it("lets them through without asking, but still asks for any other connector", () => {
     assert.equal(decideToolUse("mcp__agentos__add_task", { project: "virtara", title: "x" }, context).decision, "allow");
@@ -297,5 +298,60 @@ describe("AgentOS's tools under the chat policy", () => {
     assert.equal(toolDisplayName("mcp__agentos__add_task"), "AgentOS · add task");
     assert.equal(toolDisplayName("Bash"), "Bash");
     assert.equal(summariseToolInput("mcp__agentos__add_task", { project: "virtara", title: "Call Sam" }), "Call Sam");
+  });
+});
+
+describe("the tool that reaches every AgentOS route", () => {
+  it("reads any route and marks what comes back as data", async () => {
+    answers["GET /api/skills"] = { body: { skills: [{ id: "seo-audit" }] } };
+    const result = await call("agentos_request", { route: "/api/skills" });
+    assert.deepEqual(seen[0], { method: "GET", url: "/api/skills", body: undefined });
+    assert.match(result.text, /seo-audit/);
+    assert.ok(result.text.startsWith(UNTRUSTED_NOTE));
+  });
+
+  it("changes a route with the body it was given", async () => {
+    answers["POST /api/skills/seo-audit/enabled"] = { body: { ok: true } };
+    const result = await call("agentos_request", { method: "POST", route: "/api/skills/seo-audit/enabled", body: { enabled: false } });
+    assert.equal(result.isError, false);
+    assert.deepEqual(seen[0], { method: "POST", url: "/api/skills/seo-audit/enabled", body: { enabled: false } });
+  });
+
+  it("refuses anything that is not an AgentOS route, without calling out", async () => {
+    for (const route of ["https://evil.example/api/x", "/etc/passwd", "/api/../secrets", "//evil.example/api", "/api/a b"]) {
+      assert.equal((await call("agentos_request", { route })).isError, true, route);
+    }
+    assert.equal(seen.length, 0);
+  });
+
+  it("will not change the chat, its permission level, or what a confirmed tool owns", async () => {
+    for (const [method, route] of [
+      ["PUT", "/api/chat/permission-level"],
+      ["POST", "/api/chat/chats/chat_1/approvals/approval_1"],
+      ["POST", "/api/mail/compose"],
+      ["POST", "/api/worker-jobs"],
+      ["POST", "/api/composio/execute"],
+    ]) {
+      const result = await call("agentos_request", { method, route, body: {} });
+      assert.equal(result.isError, true, route);
+      assert.match(result.text, /Not done/);
+    }
+    assert.equal(seen.length, 0);
+    answers["GET /api/chat/permission-level"] = { body: { level: "cautious" } };
+    assert.match((await call("agentos_request", { route: "/api/chat/permission-level" })).text, /cautious/);
+  });
+
+  it("names every area the server mounts", () => {
+    const source = fs.readFileSync(new URL("../../index.ts", import.meta.url), "utf8");
+    const mounted = new Set([...source.matchAll(/app\.(?:use|get|post|put|patch|delete)\(\s*"\/api\/([a-z-]+)/g)].map((match) => match[1]));
+    assert.ok(mounted.size > 30);
+    assert.deepEqual([...mounted].sort(), [...AGENTOS_API_AREAS].sort());
+  });
+});
+
+describe("which AgentOS tools only look", () => {
+  it("is the same list the permission policy keeps", () => {
+    const reads = AGENTOS_TOOLS.filter((entry) => (entry as { annotations?: { readOnlyHint?: boolean } }).annotations?.readOnlyHint === true).map((entry) => entry.name);
+    assert.deepEqual(reads.sort(), [...AGENTOS_READ_TOOLS].sort());
   });
 });

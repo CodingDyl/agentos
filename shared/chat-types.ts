@@ -91,6 +91,15 @@ export const ChatMessageSchema = z.object({
 
 export const ChatStatusSchema = z.enum(["idle", "running"]);
 
+/**
+ * How much a chat (and Jarvis, who works through one) does without asking.
+ * - `ask`: only looking is free. Every command, file change and action is asked about.
+ * - `cautious`: ordinary work is free. Risky or unusual things are asked about.
+ * - `full`: nothing is asked about.
+ */
+export const ChatPermissionLevelSchema = z.enum(["ask", "cautious", "full"]);
+export type ChatPermissionLevel = z.infer<typeof ChatPermissionLevelSchema>;
+
 export const ChatSchema = z.object({
   id: z.string().regex(CHAT_ID),
   title: z.string(),

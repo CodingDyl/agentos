@@ -1,6 +1,8 @@
 import express, { type NextFunction, type Request, type Response } from "express";
-import { ApprovalDecisionSchema, CreateChatSchema, RenameChatSchema, SendChatMessageSchema, StartChatRunSchema, type ChatStreamEvent } from "../../shared/chat-types";
+import { z } from "zod";
+import { ApprovalDecisionSchema, ChatPermissionLevelSchema, CreateChatSchema, RenameChatSchema, SendChatMessageSchema, StartChatRunSchema, type ChatStreamEvent } from "../../shared/chat-types";
 import { isChatId } from "./chat-store";
+import { permissionLevel, setPermissionLevel } from "./permission-level";
 import {
   ChatNotFoundError,
   ChatStateError,
@@ -89,6 +91,31 @@ chatRouter.get("/agents", async (_request, response) => {
   } catch (error) {
     fail(response, error, "list the agents");
   }
+});
+
+chatRouter.get("/permission-level", (_request, response) => {
+  response.json({ level: permissionLevel() });
+});
+
+const PermissionLevelBodySchema = z.object({ level: ChatPermissionLevelSchema });
+
+/**
+ * Only the AgentOS app sets the level. A browser always names its Origin on a
+ * PUT, and a command an agent runs does not, so an agent cannot raise its own
+ * permission with a plain request. (The API tool refuses this route too.)
+ */
+chatRouter.put("/permission-level", (request, response) => {
+  if (!request.headers.origin) {
+    response.status(403).json({ error: "The permission level is changed in AgentOS, by you." });
+    return;
+  }
+  const parsed = PermissionLevelBodySchema.safeParse(request.body ?? {});
+  if (!parsed.success) {
+    response.status(400).json({ error: "Send { level: \"ask\" | \"cautious\" | \"full\" }." });
+    return;
+  }
+  setPermissionLevel(parsed.data.level);
+  response.json({ level: parsed.data.level });
 });
 
 chatRouter.get("/chats", async (_request, response) => {

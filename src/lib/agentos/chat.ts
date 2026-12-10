@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import {
   ChatAgentsResponseSchema,
   ChatListResponseSchema,
+  ChatPermissionLevelSchema,
   ChatSchema,
   ChatStreamEventSchema,
   type Chat,
   type ChatAgentId,
   type ChatPageContext,
+  type ChatPermissionLevel,
   type ChatSummary,
 } from "@shared/chat-types";
 import { readSseStream } from "@/features/agent/sse";
@@ -68,6 +70,27 @@ export function useChatAgents() {
       return parsed.data.agents;
     },
     staleTime: 60_000,
+  });
+}
+
+export const chatPermissionKey = () => [...agentosKeys.all, "chat", "permission-level"] as const;
+
+function parsePermissionLevel(payload: unknown): ChatPermissionLevel {
+  const parsed = ChatPermissionLevelSchema.safeParse((payload as { level?: unknown } | null)?.level);
+  if (!parsed.success) throw new AgentOSRequestError("The permission level came back in an unexpected shape.");
+  return parsed.data;
+}
+
+/** How much every chat, and Jarvis through it, does without asking. */
+export function useChatPermissionLevel() {
+  return useQuery({ queryKey: chatPermissionKey(), queryFn: async () => parsePermissionLevel(await request("/api/chat/permission-level")), staleTime: 60_000 });
+}
+
+export function useSetChatPermissionLevel() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (level: ChatPermissionLevel) => parsePermissionLevel(await request("/api/chat/permission-level", json({ level }, "PUT"))),
+    onSuccess: (level) => queryClient.setQueryData(chatPermissionKey(), level),
   });
 }
 

@@ -94,10 +94,10 @@ describe("the chat policy for tools that send or spend", () => {
 });
 
 describe("the approval records the confirmation", () => {
-  function gate(answer: boolean, asked: ApprovalRequest[]) {
+  function gate(answer: boolean, asked: ApprovalRequest[], level: "ask" | "cautious" | "full" = "cautious") {
     const message: ChatMessage = { id: "msg_1", role: "assistant", parts: [], createdAt: "2026-10-29T10:00:00.000Z" };
     const input = {
-      policy: context,
+      policy: { ...context, level },
       onChange: () => undefined,
       requestApproval: async (request: ApprovalRequest) => {
         asked.push(request);
@@ -120,6 +120,20 @@ describe("the approval records the confirmation", () => {
     const verdict = await gate(false, [])(SEND, email, options());
     assert.equal(verdict?.behavior, "deny");
     assert.equal(consumeGrant(SEND, email).ok, false);
+  });
+
+  it("at full permission, sends without asking: the standing OK is the confirmation", async () => {
+    const asked: ApprovalRequest[] = [];
+    const verdict = await gate(false, asked, "full")(SEND, email, options());
+    assert.equal(verdict?.behavior, "allow");
+    assert.equal(asked.length, 0);
+    assert.equal(consumeGrant(SEND, email).ok, true);
+  });
+
+  it("at ask-everything, asks even about adding a task", async () => {
+    const asked: ApprovalRequest[] = [];
+    await gate(true, asked, "ask")("mcp__agentos__add_task", { project: "virtara", title: "x" }, options());
+    assert.equal(asked.length, 1);
   });
 
   it("records nothing for a tool that needs no confirmation", async () => {
