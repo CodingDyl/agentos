@@ -72,7 +72,10 @@ function respond(request: http.IncomingMessage, response: http.ServerResponse, r
   if (refuseWith) return send(refuseWith.status, refuseWith.body);
   if (route === "/connected_accounts") return send(200, { items: accounts, next_cursor: null });
   if (route === "/toolkits") return send(200, { items: [{ slug: "notion", name: "Notion", no_auth: false, meta: { description: "Notes", logo: "https://logos.example/notion.png", tools_count: 40 } }], next_cursor: "next", total_items: 1728 });
-  if (route === "/toolkits/categories") return send(200, { items: [{ id: "crm", name: "CRM" }] });
+  // Composio repeats a category once for every app in it: tens of thousands of rows for a few hundred categories.
+  if (route === "/toolkits/categories") {
+    return send(200, { items: [{ id: "crm", name: "CRM" }, { id: "popular", name: "popular" }, { id: "crm", name: "CRM" }, { id: "crm", name: "crm" }, { id: "popular", name: "popular" }] });
+  }
   if (route.startsWith("/toolkits/")) {
     const slug = route.slice("/toolkits/".length);
     return send(200, { slug, name: slug[0].toUpperCase() + slug.slice(1), meta: { logo: "javascript:alert(1)" } });
@@ -449,6 +452,12 @@ describe("the routes", () => {
     assert.equal(page.nextCursor, "next");
     assert.equal(page.total, 1728);
     assert.equal(seen.at(-1)?.query.get("search"), "notion");
+  });
+
+  it("lists each category once, however often Composio repeats it", async () => {
+    const response = await fetch(`${base}/categories`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { categories: [{ id: "crm", name: "CRM" }, { id: "popular", name: "popular" }] });
   });
 
   it("asks Composio for only as many apps as the page shows", async () => {

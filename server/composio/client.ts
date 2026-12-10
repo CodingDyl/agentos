@@ -159,7 +159,11 @@ export async function getToolkit(slug: string): Promise<ComposioToolkit> {
 
 export async function listCategories(): Promise<ComposioCategory[]> {
   const page = await call(z.object({ items: z.array(z.object({ id: z.string(), name: z.string() })) }), "/toolkits/categories");
-  return page.items;
+  // Composio repeats a category for every app in it: 66,000 rows for 800
+  // categories. Each one once, in the order Composio first gave it.
+  const once = new Map<string, ComposioCategory>();
+  for (const category of page.items) if (!once.has(category.id)) once.set(category.id, category);
+  return [...once.values()];
 }
 
 const AccountWireSchema = z.object({
