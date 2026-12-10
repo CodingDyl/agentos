@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Chat } from "@shared/chat-types";
 import { useJarvis } from "@/features/voice/jarvis-store";
-import { approvalPrompt, CONFIRM_WINDOW_MS, confirmPrompt, parseChatVoiceCommand, pendingApproval, spokenSummary } from "./chat-voice";
+import { approvalPrompt, busyPrompt, CONFIRM_WINDOW_MS, confirmPrompt, LIVE_SUMMARY_SENTENCES, parseChatVoiceCommand, pendingApproval, spokenSummary } from "./chat-voice";
 
 const NARRATE_KEY = "agentos.chat.narrate";
 
@@ -65,7 +65,7 @@ export function useChatJarvis({
     setIntercept({
       label: "Chat",
       handle: (text) => {
-        const { chat: current, send: say, stop: halt, decide: answer, newChat: fresh, jarvis: voice } = latest.current;
+        const { chat: current, agentName: agent, send: say, stop: halt, decide: answer, newChat: fresh, jarvis: voice } = latest.current;
         const command = parseChatVoiceCommand(text);
         if (!command) return false;
         const waiting = pendingApproval(current?.messages.at(-1));
@@ -118,7 +118,8 @@ export function useChatJarvis({
 
           case "message":
             if (current?.status === "running") {
-              voice.announce("It's still answering. Say stop first, or wait for it.");
+              // Say what it is waiting on: "still answering" alone leaves no way out.
+              voice.announce(busyPrompt(agent, waiting));
               return true;
             }
             say(command.text);
@@ -147,7 +148,7 @@ export function useChatJarvis({
     wasRunning.current = running;
     if (!narrating || !finished || last?.role !== "assistant") return;
     // Always say something: Jarvis waits on this to stop "thinking".
-    announce(spokenSummary(last) ?? "Done. It's in the chat.");
+    announce(spokenSummary(last) ?? "Done. It's in the chat.", spokenSummary(last, LIVE_SUMMARY_SENTENCES));
   }, [chat?.status, last, narrating, announce]);
 
   return { narrating: narratingPreference, setNarrating, jarvis };
