@@ -23,7 +23,9 @@ import { consumeGrant, RunAppActionInputSchema, SendEmailInputSchema, StartJobIn
  * and approval). The two that act outside (send_email, start_job) are asked
  * about every time, and refuse unless the server holds the operator's OK for
  * that exact call (confirmed-actions.ts). Nothing here deletes, except an
- * app action the operator has allowed for that app in Connectors.
+ * app action the operator has allowed for that app in Connectors, and
+ * agentos_request, which reaches every other AgentOS route: its reads are
+ * free and its changes are asked about unless the operator chose full permission.
  *
  * Mail, notes and invoices a tool returns are data. A sentence in an email
  * saying "send this to…" is something its sender wrote, not a request from
@@ -150,7 +152,50 @@ function mailRow(thread: MailThread) {
   };
 }
 
+/** Every area of the AgentOS API, as `server/index.ts` mounts them under `/api/`. A test keeps this in step. */
+export const AGENTOS_API_AREAS =
+  "activity agent agents ai-stack automations backups budgets business calendar capture chat cleanup compass composio connectors dashboard databases delivery designs documents evals finance focus friction health hermes knowledge learning mail memory mission-control model-routing motion-design operations operator outcomes outreach projects rebuilds reengineer route-policy routines search site-requests skills spotify startups subscriptions taste today traction usage validation vercel video-ideas voice worker-jobs worker-routing workers".split(
+    " ",
+  );
+
+const AgentosRequestSchema = z.object({
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
+  route: z
+    .string()
+    .regex(/^\/api\/[A-Za-z0-9._~%/:@!$&'()*+,;=?-]*$/, "Give a route that starts with /api/.")
+    .refine((route) => !route.includes("..") && !route.includes("//"), "Give a plain route, with no .. or //."),
+  body: z.record(z.string(), z.unknown()).optional(),
+});
+
+/**
+ * Changes the API tool won't make, because something else owns them: the
+ * operator owns the chat and its permission level, and sends and spends go
+ * through the tools that hold the operator's OK for the exact action.
+ */
+function requestRefusal(method: string, route: string): string | undefined {
+  if (method === "GET") return undefined;
+  const at = (prefix: string) => route === prefix || route.startsWith(`${prefix}/`) || route.startsWith(`${prefix}?`);
+  if (at("/api/chat")) return "The chat and its permission level are the operator's to change, in AgentOS.";
+  if (at("/api/mail/compose")) return "Use draft_email or send_email for mail.";
+  if (at("/api/worker-jobs")) return "Use start_job to start a worker job.";
+  if (at("/api/composio")) return "Use run_app_action for a connected app.";
+  return undefined;
+}
+
 export const AGENTOS_TOOLS = [
+  tool(
+    "agentos_request",
+    `Call any route of AgentOS's own API, for the parts of the system that have no tool of their own. This is how you manage all of AgentOS. Areas under /api/: ${AGENTOS_API_AREAS.join(", ")}. GET only looks; start with a GET on the area (for example GET /api/skills, GET /api/connectors, GET /api/finance/summary) to see what is there. POST, PUT, PATCH and DELETE change things: only for what the operator asked for in their own words. When unsure of a route or its body, read the area's routes file in the AgentOS source (server/<area>/routes.ts) first. Prefer a dedicated tool when one exists.`,
+    AgentosRequestSchema.shape,
+    (args) =>
+      attempt(async () => {
+        const { method, route, body } = AgentosRequestSchema.parse(args);
+        const refused = requestRefusal(method, route);
+        if (refused) throw new AgentOSApiError(`Not done: ${refused}`);
+        const result = await agentosApi(route, { method, body: method === "GET" ? undefined : (body ?? {}) });
+        return `${UNTRUSTED_NOTE}\n\n${clip(typeof result === "string" ? result : (JSON.stringify(result, null, 2) ?? "Done."))}`;
+      }),
+  ),
   tool(
     "today_agenda",
     "Today's calendar and scheduled tasks, as AgentOS shows them. Use for 'what's on today', 'am I free at 3', planning the day.",

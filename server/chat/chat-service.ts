@@ -11,6 +11,7 @@ import { claudeAgent } from "./claude-chat-adapter";
 import { codexAgent } from "./codex-chat-adapter";
 import { pickOfferedModel, resolveModelRoute } from "../model-routing/resolve";
 import { assistantHome, assistantSystemPrompt, readAboutMe } from "./assistant-home";
+import { permissionLevel } from "./permission-level";
 
 /**
  * Chats: one conversation each, one turn running at a time per chat.
@@ -177,7 +178,9 @@ export function withPageContext(text: string, context?: ChatPageContext): string
 /** Where a turn runs and what it is told: the assistant's own folder, under its own prompt. */
 async function chatSetup(): Promise<Pick<RunTurnInput, "policy" | "systemPrompt">> {
   const home = await assistantHome();
-  return { policy: { projectRoot: home }, systemPrompt: assistantSystemPrompt({ home, aboutMe: await readAboutMe(home) }) };
+  // Read for every turn, so a change of level applies to the next message.
+  const level = permissionLevel();
+  return { policy: { projectRoot: home, level }, systemPrompt: assistantSystemPrompt({ home, aboutMe: await readAboutMe(home), level }) };
 }
 
 export async function createChat(request: CreateChat): Promise<Chat> {

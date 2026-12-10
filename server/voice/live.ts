@@ -44,6 +44,7 @@ export const LIVE_INSTRUCTIONS = [
   "- notes and memory: search and read the owner's notes, and capture a new note",
   "- money: overdue invoices",
   "- workers and connected apps: start a job or an Operator run, and act in connected apps",
+  "- everything else in AgentOS: finance, business, outreach, delivery, creative, startups, connectors, skills and routines",
   "- the machine: read files, search the web, run commands",
   "Delegate to the backend when:",
   "- the owner asks about their data, their day, or anything you do not know for certain",

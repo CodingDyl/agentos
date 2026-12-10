@@ -321,7 +321,11 @@ export function toolGate(turn: () => ToolGateTurn | undefined): CanUseTool {
     if (!current) return { behavior: "deny", message: "No turn is running." };
     const { input, state } = current;
     const verdict = decideChatToolUse(toolName, toolInput, input.policy);
-    if (verdict.decision === "allow") return { behavior: "allow", updatedInput: toolInput };
+    if (verdict.decision === "allow") {
+      // Full permission: the operator's standing OK takes the place of the one a send or spend asks for.
+      if (input.policy.level === "full" && !input.policy.textOnly && isGatedTool(toolName)) grantAction(toolName, toolInput);
+      return { behavior: "allow", updatedInput: toolInput };
+    }
 
     // An app action asks only if its policy says to. The tool enforces this itself.
     if (isAppActionTool(toolName) && !input.policy.textOnly) {
