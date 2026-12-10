@@ -68,6 +68,17 @@ describe("GPT-Live session", () => {
     });
   });
 
+  it("tells GPT-Live what AgentOS can do and to pass the chat's command words on", () => {
+    // OpenAI's prompting guide: these headings are what gpt-live-1.1 is trained on.
+    assert.match(LIVE_INSTRUCTIONS, /# Delegation policy/);
+    assert.match(LIVE_INSTRUCTIONS, /Backend tools:/);
+    assert.match(LIVE_INSTRUCTIONS, /Delegate to the backend when:/);
+    assert.match(LIVE_INSTRUCTIONS, /Do not delegate when:/);
+    for (const ability of ["calendar", "mail", "tasks", "projects", "invoices", "notes"]) assert.match(LIVE_INSTRUCTIONS, new RegExp(ability), ability);
+    for (const word of ["allow", "don't allow", "confirm", "stop"]) assert.ok(LIVE_INSTRUCTIONS.includes(`"${word}"`), word);
+    assert.match(LIVE_INSTRUCTIONS, /never say you (cannot|can't|have no) /i);
+  });
+
   it("uses the model and voice from the environment when set", async () => {
     process.env.OPENAI_API_KEY = KEY;
     process.env.OPENAI_LIVE_MODEL = " gpt-live-2 ";

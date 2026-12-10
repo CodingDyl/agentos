@@ -1,7 +1,10 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { ComposioAppsResponse } from "../../shared/composio-types";
+import type { CalendarRange } from "../../shared/calendar-types";
+import type { CalendarEvent } from "../../shared/today-types";
 import { planAppAction, runPlannedAction } from "../composio/service";
+import { decide } from "../connectors/policy";
 import { consumeGrant, RunAppActionInputSchema, SendEmailInputSchema, StartJobInputSchema } from "./confirmed-actions";
 
 /**
@@ -15,7 +18,8 @@ import { consumeGrant, RunAppActionInputSchema, SendEmailInputSchema, StartJobIn
  * in-process MCP), so there is nothing to install or start.
  *
  * Most of it needs no OK: reading, adding or changing a task, a project or a note, saving an email
- * as a Gmail draft, and starting an Operator run (which keeps its own plan
+ * as a Gmail draft, adding an event to the operator's own calendar (no guests,
+ * and only while Connectors allows it), and starting an Operator run (which keeps its own plan
  * and approval). The two that act outside (send_email, start_job) are asked
  * about every time, and refuse unless the server holds the operator's OK for
  * that exact call (confirmed-actions.ts). Nothing here deletes, except an
@@ -153,6 +157,47 @@ export const AGENTOS_TOOLS = [
     {},
     () => attempt(() => agentosApi<string>("/api/today/agenda")),
     READS,
+  ),
+  tool(
+    "list_calendar_events",
+    "The operator's Google Calendar between two moments, at most 63 days apart. Use for any day other than today: 'what's on next week', 'am I free on the 29th'.",
+    {
+      from: z.string().min(1).describe("Start, ISO 8601 with offset: 2026-12-29T00:00:00+02:00"),
+      to: z.string().min(1).describe("End, ISO 8601 with offset, after the start"),
+    },
+    ({ from, to }) =>
+      attempt(async () => {
+        const range = await agentosApi<CalendarRange>(`/api/calendar/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+        if (range.status !== "ready") throw new AgentOSApiError(range.detail ?? "The calendar isn't available.");
+        if (range.events.length === 0) return "Nothing is on the calendar in that time.";
+        return range.events.map(({ id, title, start, end, allDay, location, description }) => ({ id, title, start, end, allDay, location, description }));
+      }),
+    READS,
+  ),
+  tool(
+    "create_calendar_event",
+    "Add an event to the operator's own Google Calendar. It has no guests and sends no invitations. For an all-day event give dates (YYYY-MM-DD) and make `end` the day after the last day: away 29 Dec to 2 Jan is start 2026-12-29, end 2027-01-03. For a timed event give ISO 8601 date-times with offset.",
+    {
+      title: z.string().min(1).max(500),
+      start: z.string().min(1).describe("YYYY-MM-DD when allDay, else 2026-12-29T09:00:00+02:00"),
+      end: z.string().min(1).describe("After start. For allDay, the day after the last day"),
+      allDay: z.boolean(),
+      description: z.string().max(10_000).optional(),
+      location: z.string().max(1000).optional(),
+      timeZone: z.string().max(100).optional().describe("IANA zone; defaults to Africa/Johannesburg"),
+    },
+    ({ title, start, end, allDay, description, location, timeZone }) =>
+      attempt(async () => {
+        // The Calendar route acts for the person at the screen. This call is an
+        // agent's, so the operator's own rule for agents in Connectors decides.
+        const allowed = decide("calendar.create_event", "agent");
+        if (!allowed.allowed) throw new AgentOSApiError(`Not done: ${allowed.reason} Nothing was added. The operator can change this in AgentOS → Connectors, or add the event in Calendar.`);
+        const event = await agentosApi<CalendarEvent>("/api/calendar/events", {
+          method: "POST",
+          body: { title, start, end, allDay, description: description ?? "", location: location ?? "", timeZone: timeZone ?? "Africa/Johannesburg" },
+        });
+        return `Added "${event.title}" to the calendar, ${event.start} to ${event.end ?? end}.`;
+      }),
   ),
   tool(
     "search_memory",
@@ -390,7 +435,7 @@ export const AGENTOS_TOOLS = [
   ),
   tool(
     "list_connected_apps",
-    "Apps the operator connected through Composio, with each account and what you may do in it: reads, changes and deletes are each allowed, need their OK, or are off. For their mail, calendar, projects and notes, use AgentOS's own tools instead.",
+    "Apps the operator connected through Composio, with each account and what you may do in it: reads, changes and deletes are each allowed, need their OK, or are off. For their mail, calendar (list_calendar_events, create_calendar_event), projects and notes, use AgentOS's own tools instead.",
     {},
     () =>
       attempt(async () => {

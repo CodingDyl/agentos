@@ -257,11 +257,11 @@ export function JarvisProvider({ children }: { children: ReactNode }) {
   });
 
   const announce = useCallback(
-    (text: string) => {
+    (text: string, full?: string) => {
       const line = text.trim();
       if (!line) return;
       setAnnouncement(line);
-      if (toLive(line) || !voiceReady || session.isMuted()) {
+      if (toLive(full?.trim() || line) || !voiceReady || session.isMuted()) {
         setPhase((current) => (current === "thinking" ? "idle" : current));
         return;
       }

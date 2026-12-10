@@ -34,6 +34,11 @@ export class LiveTranscript {
     this.lastSaid += delta;
   }
 
+  /** True when you have said something that no request has taken yet. */
+  hasRequest(): boolean {
+    return clean(this.pending) !== "";
+  }
+
   /** What you said since the last request was taken. Empty when nothing new. */
   takeRequest(): string {
     const request = clean(this.pending);

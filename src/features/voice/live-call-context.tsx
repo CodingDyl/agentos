@@ -6,6 +6,7 @@ import { useJarvis } from "./jarvis-store";
 import { LiveCall } from "./live-call";
 import { LiveCallContext, type LiveCallApi, type LiveCallPhase } from "./live-call-store";
 import type { LiveEvent } from "./live-events";
+import { delegationStep } from "./live-delegation";
 import { inferLiveActivity, shouldHangUp } from "./live-phase";
 import { LiveTranscript } from "./live-transcript";
 import { PushToTalk } from "./push-to-talk";
@@ -28,6 +29,8 @@ import { PushToTalk } from "./push-to-talk";
 const TICK_MS = 66;
 /** The longest request Jev's route accepts. */
 const ROUTE_MAX_CHARS = 2000;
+/** How often a handed-over request checks whether your words have settled. */
+const SETTLE_POLL_MS = 150;
 
 export function LiveCallProvider({ children }: { children: ReactNode }) {
   const jarvis = useJarvis();
@@ -52,6 +55,8 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
   // The call in progress and its bookkeeping. None of it is read during render.
   const call = useRef<LiveCall | undefined>(undefined);
   const ticker = useRef<number | undefined>(undefined);
+  /** The wait for a handed-over request's words to settle. */
+  const settling = useRef<number | undefined>(undefined);
   /** Read by callbacks that outlive a render: is the key held right now? */
   const holdingNow = useRef(false);
   const live = useRef({
@@ -70,6 +75,7 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
     call.current = undefined;
     active.stop();
     window.clearInterval(ticker.current);
+    window.clearTimeout(settling.current);
     latestJarvis.current.setLiveSink(undefined);
     live.current.delegation = undefined;
     live.current.working = false;
@@ -105,24 +111,44 @@ export function LiveCallProvider({ children }: { children: ReactNode }) {
           setSaid(state.transcript.said());
           return;
         case "delegation": {
-          const request = state.transcript.takeRequest();
-          if (!request) {
-            // Nothing new was said: there is no request to hand over.
-            active.thinking(event.id);
-            return;
-          }
-          // A newer request replaces the one still out.
+          // Answers are said on behalf of the newest request, whatever it was.
           state.delegation = event.id;
-          state.working = true;
-          setRoute(undefined);
-          // Shown on Home; the hand-off does not wait for it.
-          profileLiveRequest(request.slice(0, ROUTE_MAX_CHARS)).then(
-            (decision) => {
-              if (call.current === active && state.delegation === event.id) setRoute(decision);
-            },
-            () => undefined,
-          );
-          latestJarvis.current.send(request);
+          const receivedAt = Date.now();
+          // The notice can come before your words do: wait for them to settle.
+          const dispatch = () => {
+            if (call.current !== active || state.delegation !== event.id) return;
+            const step = delegationStep({
+              now: Date.now(),
+              receivedAt,
+              holding: holdingNow.current,
+              lastHeardAt: state.lastHeardAt,
+              hasWords: state.transcript.hasRequest(),
+            });
+            if (step === "wait") {
+              settling.current = window.setTimeout(dispatch, SETTLE_POLL_MS);
+              return;
+            }
+            if (step === "empty") {
+              // Work already out answers under this request when it finishes.
+              if (state.working) active.thinking(event.id);
+              // Never leave GPT-Live waiting on a request that was not heard.
+              else active.speak(event.id, "I did not catch a request. Ask the owner to say it again.");
+              return;
+            }
+            const request = state.transcript.takeRequest();
+            state.working = true;
+            setRoute(undefined);
+            // Shown on Home; the hand-off does not wait for it.
+            profileLiveRequest(request.slice(0, ROUTE_MAX_CHARS)).then(
+              (decision) => {
+                if (call.current === active && state.delegation === event.id) setRoute(decision);
+              },
+              () => undefined,
+            );
+            latestJarvis.current.send(request);
+          };
+          window.clearTimeout(settling.current);
+          dispatch();
           return;
         }
         case "error":

@@ -8,6 +8,7 @@ import { projectInContext } from "@/features/agent/command-catalog";
 import { ChatComposer } from "@/features/operator/chat-composer";
 import { ChatThread } from "@/features/operator/chat-thread";
 import { useChatConversation } from "@/features/operator/use-chat-conversation";
+import { busyPrompt, pendingApproval } from "@/features/operator/chat-voice";
 import { useChatJarvis } from "@/features/operator/use-chat-jarvis";
 import { useChatAgents, useChatStream } from "@/lib/agentos/chat";
 import { useProjects } from "@/lib/agentos/queries";
@@ -86,9 +87,10 @@ function ChatPanelBody() {
       voice.jarvis.announce("I couldn't send that to the chat. Press Command J to see why.");
     }
   };
+  const agentName = agentList?.find((agent) => agent.id === current?.agent)?.name ?? "Claude";
   const voice = useChatJarvis({
     chat: current,
-    agentName: agentList?.find((agent) => agent.id === current?.agent)?.name ?? "Claude",
+    agentName,
     send: (text) => {
       panel.setFromJarvis(true);
       void sendFromJarvis(text);
@@ -99,14 +101,34 @@ function ChatPanelBody() {
     narrate: panel.fromJarvis,
   });
 
+  const waiting = pendingApproval(current?.messages.at(-1));
   const handedOff = panel.handedOff;
-  const ready = agentList !== undefined && (!chatId || current !== undefined) && !running && !conversation.sending;
+  const loaded = agentList !== undefined && (!chatId || current !== undefined);
+  const ready = loaded && !running && !conversation.sending;
   useEffect(() => {
-    if (!handedOff || !ready || !panel.takeHandOff(handedOff.id)) return;
+    if (!handedOff) return;
+    if (loaded && running) {
+      // The chat is on an earlier request. Say so now: a request left to wait
+      // here is never answered, and Jarvis would wait on it for ever. A question
+      // it is waiting on is read out by useChatJarvis, so it is not said twice.
+      if (panel.takeHandOff(handedOff.id) && !waiting) voice.jarvis.announce(busyPrompt(agentName, undefined));
+      return;
+    }
+    if (!ready || !panel.takeHandOff(handedOff.id)) return;
     void sendFromJarvis(handedOff.text);
     // sendFromJarvis is rebuilt every render; the hand-off id is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handedOff?.id, ready]);
+  }, [handedOff?.id, ready, loaded, running]);
+
+  // A question from the agent must be seen: show the chat Jarvis was using quietly.
+  // Once for each question, so closing the panel is still yours to do.
+  const shownApproval = useRef<string | undefined>(undefined);
+  const { open: openPanel, fromJarvis, isOpen: panelOpen } = panel;
+  useEffect(() => {
+    if (!fromJarvis || !waiting || shownApproval.current === waiting.id) return;
+    shownApproval.current = waiting.id;
+    if (!panelOpen) openPanel();
+  }, [fromJarvis, waiting, panelOpen, openPanel]);
 
   // A remembered chat that has since been deleted: start a new one instead.
   const missing = chatId !== undefined && chat.isError;

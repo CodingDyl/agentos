@@ -93,6 +93,56 @@ describe("AgentOS's tools for a chat", () => {
     assert.deepEqual(seen[1], { method: "PATCH", url: "/api/projects/garden", body: { state: "paused" } });
   });
 
+  it("reads a stretch of the calendar through the Calendar route", async () => {
+    answers["GET /api/calendar/events"] = {
+      body: { status: "ready", canWrite: true, fetchedAt: "now", events: [{ id: "e1", title: "Dentist", start: "2026-12-29T09:00:00+02:00", end: "2026-12-29T10:00:00+02:00", allDay: false, etag: "x" }] },
+    };
+    const result = await call("list_calendar_events", { from: "2026-12-29T00:00:00+02:00", to: "2027-01-03T00:00:00+02:00" });
+    assert.equal(seen[0].method, "GET");
+    assert.equal(seen[0].url, `/api/calendar/events?from=${encodeURIComponent("2026-12-29T00:00:00+02:00")}&to=${encodeURIComponent("2027-01-03T00:00:00+02:00")}`);
+    assert.match(result.text, /Dentist/);
+    assert.equal(decideToolUse("mcp__agentos__list_calendar_events", {}, { projectRoot: "/tmp" }).decision, "allow");
+  });
+
+  it("says why when the calendar is not connected, instead of an empty list", async () => {
+    answers["GET /api/calendar/events"] = { body: { status: "not-connected", detail: "Connect Google to see your events here.", canWrite: false, events: [], fetchedAt: "now" } };
+    const result = await call("list_calendar_events", { from: "2026-12-29T00:00:00+02:00", to: "2027-01-03T00:00:00+02:00" });
+    assert.equal(result.isError, true);
+    assert.match(result.text, /Connect Google/);
+  });
+
+  it("adds a calendar event through the route the Calendar screen uses", async () => {
+    answers["POST /api/calendar/events"] = { status: 201, body: { id: "e2", title: "Cape Town", start: "2026-12-29", end: "2027-01-03", allDay: true } };
+    const result = await call("create_calendar_event", { title: "Cape Town", start: "2026-12-29", end: "2027-01-03", allDay: true });
+    assert.deepEqual(seen[0], {
+      method: "POST",
+      url: "/api/calendar/events",
+      body: { title: "Cape Town", start: "2026-12-29", end: "2027-01-03", allDay: true, description: "", location: "", timeZone: "Africa/Johannesburg" },
+    });
+    assert.match(result.text, /Added "Cape Town" to the calendar/);
+    assert.equal(decideToolUse("mcp__agentos__create_calendar_event", {}, { projectRoot: "/tmp" }).decision, "allow");
+  });
+
+  it("adds no event when Connectors says an agent needs the operator's OK", async () => {
+    const { setStoredPolicies } = await import("../../connectors/store");
+    setStoredPolicies({ "calendar.create_event": "approval" });
+    try {
+      const result = await call("create_calendar_event", { title: "Cape Town", start: "2026-12-29", end: "2027-01-03", allDay: true });
+      assert.equal(result.isError, true);
+      assert.match(result.text, /needs a person to approve it/);
+      assert.equal(seen.length, 0);
+    } finally {
+      setStoredPolicies({ "calendar.create_event": null });
+    }
+  });
+
+  it("passes on the calendar's own refusal", async () => {
+    answers["POST /api/calendar/events"] = { status: 403, body: { error: "Reconnect Google to allow creating and editing calendar events." } };
+    const result = await call("create_calendar_event", { title: "Cape Town", start: "2026-12-29", end: "2027-01-03", allDay: true });
+    assert.equal(result.isError, true);
+    assert.match(result.text, /Reconnect Google/);
+  });
+
   it("saves an email as a draft and never sends it", async () => {
     answers["POST /api/mail/compose"] = { body: { ok: true } };
     const result = await call("draft_email", { to: ["sam@example.com"], subject: "Quote", body: "Hi Sam" });

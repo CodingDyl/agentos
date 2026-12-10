@@ -62,8 +62,11 @@ export interface JarvisApi {
   /** The page Jarvis is working for right now, when one has taken over. */
   target?: string;
   setIntercept: (intercept: JarvisIntercept | undefined) => void;
-  /** Says a line on the page's behalf: shown as the reply, spoken when voice is on. */
-  announce: (text: string) => void;
+  /**
+   * Says a line on the page's behalf: shown as the reply, spoken when voice is on.
+   * `full` is a longer version for a live call (GPT-Live), which puts it in its own words.
+   */
+  announce: (text: string, full?: string) => void;
   /**
    * A live call takes over the speaking: while a sink is set, announcements
    * and finished answers go to it as text and Fish says nothing.

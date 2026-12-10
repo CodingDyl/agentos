@@ -53,6 +53,15 @@ export function approvalPrompt(agent: string, part: ChatApprovalPart): string {
   return `${agent} wants to ${describeAction(part)}. ${part.reason} Say allow, or don't allow.`;
 }
 
+/** What Jarvis says when a new request arrives while the chat is still on the last one. */
+export function busyPrompt(agent: string, waiting: ChatApprovalPart | undefined): string {
+  if (waiting) return `I still need your answer first. ${approvalPrompt(agent, waiting)}`;
+  return "I'm still working on your last request. Say stop to cancel it, or wait for it.";
+}
+
+/** How many sentences of a reply a live voice (GPT-Live) is given to put in its own words. */
+export const LIVE_SUMMARY_SENTENCES = 12;
+
 /** What Jarvis reads back after "allow", before anything runs. */
 export function confirmPrompt(part: ChatApprovalPart): string {
   return `It will ${describeAction(part)}. Say confirm to go ahead.`;

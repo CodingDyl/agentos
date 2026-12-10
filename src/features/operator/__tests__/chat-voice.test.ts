@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ChatApprovalPart, ChatMessage } from "@shared/chat-types";
-import { approvalPrompt, confirmPrompt, parseChatVoiceCommand, pendingApproval, spokenSummary } from "../chat-voice";
+import { approvalPrompt, busyPrompt, confirmPrompt, parseChatVoiceCommand, pendingApproval, spokenSummary } from "../chat-voice";
 
 const kind = (text: string) => parseChatVoiceCommand(text)?.kind;
 
@@ -61,5 +61,33 @@ describe("what Jarvis says", () => {
     assert.equal(spokenSummary(message), "Fixed The lint errors were in animate.test.ts. I typed them properly.");
     assert.equal(spokenSummary({ ...message, error: "Stopped." }), "Stopped.");
     assert.equal(spokenSummary({ ...message, parts: [] }), undefined);
+  });
+});
+
+describe("what Jarvis says when a request arrives while the chat is busy", () => {
+  const approval: ChatApprovalPart = { type: "approval", id: "approval_1", tool: "Bash", summary: "git push origin main", reason: "Runs git, which isn't on the read-only list.", status: "pending" };
+
+  it("repeats the question when the chat waits for an answer", () => {
+    assert.equal(
+      busyPrompt("Claude", approval),
+      "I still need your answer first. Claude wants to run git push origin main. Runs git, which isn't on the read-only list. Say allow, or don't allow.",
+    );
+  });
+
+  it("says it is still working when nothing waits for an answer", () => {
+    assert.equal(busyPrompt("Claude", undefined), "I'm still working on your last request. Say stop to cancel it, or wait for it.");
+  });
+});
+
+describe("a longer summary for a voice that puts it in its own words", () => {
+  it("keeps more sentences when asked", () => {
+    const message: ChatMessage = {
+      id: "m1",
+      role: "assistant",
+      createdAt: "2026-12-10T10:00:00.000Z",
+      parts: [{ type: "text", text: "Your calendar is empty. Three emails need you. Sam asked about the quote. SARS wrote on the 2nd." }],
+    };
+    assert.equal(spokenSummary(message), "Your calendar is empty. Three emails need you.");
+    assert.equal(spokenSummary(message, 12), "Your calendar is empty. Three emails need you. Sam asked about the quote. SARS wrote on the 2nd.");
   });
 });
