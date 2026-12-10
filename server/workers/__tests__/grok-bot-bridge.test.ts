@@ -271,7 +271,9 @@ describe("grok bot bridge", () => {
       const { id, info, tree } = await parked();
       await fs.writeFile(path.join(tree, "app.txt"), "first\n");
       await answer(info, id);
-      const reviewed = await until(id, (entry) => entry.status === "awaiting_review", "in review");
+      // The job reads "in review" a moment before its runner lets go, and a
+      // rerun is refused while the runner still holds it.
+      const reviewed = await until(id, (entry) => entry.status === "awaiting_review" && !manager.isRunning(id), "in review");
 
       const { ok } = await manager.rerunJob(reviewed, "Please also add a second line.");
       assert.ok(ok);
