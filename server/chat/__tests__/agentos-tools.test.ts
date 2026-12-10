@@ -251,8 +251,21 @@ describe("AgentOS's tools for a chat", () => {
     assert.equal(seen.length, 0);
     grantAction("mcp__agentos__start_job", request);
     const started = await call("start_job", request);
-    assert.deepEqual(seen[0].body, { worker: "auto", project: "virtara", objective: "Fix the booking form validation" });
+    assert.deepEqual(seen.at(-1)?.body, { worker: "auto", project: "virtara", objective: "Fix the booking form validation" });
     assert.match(started.text, /job_1, owned by backend-engineer/);
+  });
+
+  it("gives a job the project's linked repository, so a coding worker gets a checkout", async () => {
+    answers["GET /api/projects/agentos-os/settings"] = { body: { slug: "agentos-os", repoPath: "/Users/me/Developer/agentos" } };
+    answers["POST /api/worker-jobs"] = { status: 201, body: { job: { id: "job_2", worker: "claude-code" } } };
+    const request = { project: "agentos-os", objective: "Build FEATURE-010" };
+    grantAction("mcp__agentos__start_job", request);
+    await call("start_job", request);
+    assert.deepEqual(seen.at(-1), {
+      method: "POST",
+      url: "/api/worker-jobs",
+      body: { worker: "auto", project: "agentos-os", objective: "Build FEATURE-010", repoPath: "/Users/me/Developer/agentos" },
+    });
   });
 
   it("answers overdue invoices from the ledger, with totals in rand", async () => {

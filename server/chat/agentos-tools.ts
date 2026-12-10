@@ -459,9 +459,13 @@ export const AGENTOS_TOOLS = [
       const refused = unconfirmed("start_job", args);
       if (refused) return Promise.resolve(refused);
       return attempt(async () => {
+        // The project's linked repository goes with the job: a coding worker
+        // refuses to run without a checkout, and a job is never told where the
+        // code is unless its caller says. A project with none still starts.
+        const settings = await agentosApi<{ repoPath?: string }>(`/api/projects/${encodeURIComponent(args.project)}/settings`).catch(() => undefined);
         const result = await agentosApi<{ job: { id: string; worker?: string; agentId?: string } }>("/api/worker-jobs", {
           method: "POST",
-          body: { worker: "auto", project: args.project, objective: args.objective, agentId: args.agentId },
+          body: { worker: "auto", project: args.project, objective: args.objective, agentId: args.agentId, repoPath: settings?.repoPath },
         });
         const { job } = result;
         return `Started job ${job.id}${job.agentId ? `, owned by ${job.agentId}` : ""}${job.worker ? ` on ${job.worker}` : ""}. Follow it at /workers.`;
