@@ -204,3 +204,26 @@ test.describe("Operator", () => {
     await expect(page.getByRole("dialog", { name: "Run details" }).getByText("Nothing. No file, task or service was changed by this run.")).toBeVisible();
   });
 });
+
+test.describe("Chat permission level", () => {
+  test("starts cautious, warns at full permission, and keeps the choice", async ({ page }) => {
+    await page.goto("/operator");
+    const picker = page.getByLabel("Permissions");
+    await expect(picker).toHaveValue("cautious");
+
+    await picker.selectOption("full");
+    await expect(page.getByText("Full permission is on.")).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("Permissions")).toHaveValue("full");
+
+    await page.getByLabel("Permissions").selectOption("ask");
+    await expect(page.getByText("Full permission is on.")).toBeHidden();
+    await page.getByLabel("Permissions").selectOption("cautious");
+    await expect(page.getByLabel("Permissions")).toHaveValue("cautious");
+  });
+
+  test("a request that names no origin cannot change the level", async ({ request }) => {
+    const response = await request.put("/api/chat/permission-level", { data: { level: "full" } });
+    expect(response.status()).toBe(403);
+  });
+});

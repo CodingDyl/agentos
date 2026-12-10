@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { ChatPermissionLevel } from "../../shared/chat-types";
 import { describeGatedAction, gatedReason } from "./confirmed-actions";
 
 /** Matches `AGENTOS_TOOL_PREFIX` in agentos-tools.ts, kept here so the policy loads no SDK. */
@@ -11,11 +12,18 @@ const AGENTOS_TOOL_PREFIX = "mcp__agentos__";
  * AgentOS project freely, and ask before anything that deletes, pushes,
  * installs, touches a secret, or reaches outside the project.
  *
- * It is an allowlist, deliberately. A denylist of dangerous commands is a
- * list of the ways someone already thought of; anything this does not
- * recognise as safe is asked about, so a new tool or an unusual command can
- * never slip through on the strength of not being on a list. The cost is a
- * few more prompts, and the operator can always say yes.
+ * The operator sets how much is asked about, in three levels:
+ *
+ * - `ask` is an allowlist, deliberately. A denylist of dangerous commands is
+ *   a list of the ways someone already thought of; anything this does not
+ *   recognise as only looking is asked about.
+ * - `cautious` trades some of that for fewer prompts, at the operator's
+ *   request: a command runs unless it is on the list of risky or unusual
+ *   ones (deletes, installs, pushes, system changes, scripts that can't be
+ *   read in advance, credentials). The other rules are the same.
+ * - `full` asks about nothing.
+ *
+ * A caller that names no level gets `ask`, the strictest.
  */
 
 export type PolicyDecision = { decision: "allow" } | { decision: "ask"; reason: string };
@@ -29,6 +37,8 @@ export interface PolicyContext {
    * which such a caller answers "no" to, so nothing is read, run or written.
    */
   textOnly?: boolean;
+  /** The operator's permission level. Absent means `ask`. */
+  level?: ChatPermissionLevel;
 }
 
 const ALLOW: PolicyDecision = { decision: "allow" };
@@ -139,9 +149,103 @@ function segmentIsReadOnly(segment: string): boolean {
   return READ_ONLY_COMMANDS.has(program);
 }
 
-export function classifyBashCommand(command: string): PolicyDecision {
+/** Programs a cautious chat asks about, and why, as the end of "Runs X, which …". */
+const RISKY_PROGRAMS = new Map<string, string>();
+for (const [why, programs] of [
+  ["deletes files", "rm rmdir shred unlink trash truncate"],
+  ["moves or renames files", "mv"],
+  ["changes the system or other programs", "sudo su doas chmod chown chgrp kill killall pkill shutdown reboot launchctl crontab defaults diskutil dd mkfs mount umount security networksetup systemsetup"],
+  ["reaches another machine", "ssh scp sftp rsync nc ncat telnet ftp wget"],
+  ["installs software", "brew pip pip3 pipx uv gem yarn pnpm bun cargo apt apt-get port"],
+  ["runs a script that can't be checked in advance", "sh bash zsh fish eval exec source . python python3 node ruby perl php deno tsx osascript"],
+  ["acts outside this machine", "gh vercel supabase docker kubectl terraform aws gcloud heroku fly psql mysql mongosh redis-cli"],
+] as const) {
+  for (const program of programs.split(" ")) RISKY_PROGRAMS.set(program, why);
+}
+
+/** Words that run the program named after them, so every word after one is checked. */
+const RUNS_ANOTHER = new Set(["xargs", "env", "nohup", "time", "command", "builtin", "nice", "watch"]);
+/** Shell keywords that can stand in front of a command. */
+const SHELL_KEYWORDS = new Set(["do", "then", "else", "elif", "if", "while", "until", "!", "{"]);
+
+const RISKY_GIT = new Set(["push", "reset", "rebase", "clean", "filter-branch", "restore", "config", "gc", "prune", "worktree", "submodule"]);
+const ORDINARY_NPM = new Set(["test", "run", "start", "ls", "view", "outdated", "why", "ping"]);
+const ORDINARY_NPX = new Set([...READ_ONLY_NPX, "playwright", "vite"]);
+/** curl flags that send data, write a file or read its options from one. */
+const CURL_WRITES = /\s(-X|--request|-d|--data\S*|--json|-F|--form\S*|-T|--upload-file|-o|-O|--output|--remote-name\S*|-K|--config)\b/;
+
+/** Why a cautious chat asks about one piece of a command, or undefined when it is ordinary. */
+function riskOfSegment(segment: string): string | undefined {
+  const words = segment.trim().split(/\s+/).filter(Boolean);
+  while (words.length > 0 && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]) || SHELL_KEYWORDS.has(words[0]))) words.shift();
+  if (words.length === 0) return undefined;
+
+  const name = (word: string) => word.split("/").pop() ?? word;
+  const program = name(words[0]);
+  const [, sub, third] = words;
+  const rest = ` ${words.slice(1).join(" ")}`;
+
+  if (RUNS_ANOTHER.has(program)) {
+    const hidden = words.slice(1).map(name).find((word) => RISKY_PROGRAMS.has(word));
+    return hidden ? `Runs ${hidden}, which ${RISKY_PROGRAMS.get(hidden)}.` : undefined;
+  }
+  const risky = RISKY_PROGRAMS.get(program);
+  if (risky) {
+    if ((program === "node" || program === "python" || program === "python3") && (sub === "--version" || sub === "-v" || sub === "-V") && third === undefined) return undefined;
+    return `Runs ${program}, which ${risky}.`;
+  }
+  if (UNSAFE_FLAGS[program]?.test(rest)) return `Runs ${program} with a flag that deletes, writes or runs something else.`;
+
+  if (program === "git") {
+    if (sub !== undefined && RISKY_GIT.has(sub)) return `Runs git ${sub}, which rewrites or sends your work.`;
+    if (sub === "branch" && /\s-[dDmM]\b/.test(rest)) return "Deletes or renames a git branch.";
+    if (sub === "checkout" && /\s(--|\.)(\s|$)/.test(rest)) return "Discards changes to files with git checkout.";
+    if (sub === "stash" && (third === "drop" || third === "clear")) return "Throws away stashed work.";
+    if (sub === "tag" && /\s-d\b/.test(rest)) return "Deletes a git tag.";
+    if (sub === "remote" && third !== undefined && third !== "-v") return "Changes where git sends your work.";
+    if (/\s--amend\b/.test(rest)) return "Rewrites the last commit.";
+    return undefined;
+  }
+  if (program === "npm") return sub !== undefined && ORDINARY_NPM.has(sub) ? undefined : `Runs npm ${sub ?? ""}, which installs or publishes software.`.replace("  ", " ");
+  if (program === "npx") return sub !== undefined && ORDINARY_NPX.has(sub) ? undefined : "Runs a package with npx, which can download and run new software.";
+  if (program === "curl") return CURL_WRITES.test(rest) ? "Sends data or writes a file with curl." : undefined;
+  if (program === "sqlite3") return /\s-readonly\b/.test(rest) ? undefined : "Opens a database with sqlite3 in a way that can change it.";
+  return undefined;
+}
+
+const stripQuoted = (command: string) => command.replace(/'[^']*'|"[^"]*"/g, '""');
+
+/** A redirect a cautious chat lets through: nothing kept, a temp file, or a file in the folder it is working in. */
+function redirectIsOrdinary(command: string): boolean {
+  const bare = stripQuoted(command).replace(/\d?>&\d/g, "");
+  const moves = /(^|[\s;&|])(cd|pushd)\s/.test(bare);
+  for (const match of bare.matchAll(/(?<!<)>>?\s*([^\s;&|<>()]*)/g)) {
+    const target = match[1];
+    if (target === "/dev/null" || /^\/(private\/)?tmp\//.test(target)) continue;
+    if (!target || moves || /^[/~$]/.test(target) || target.split("/").includes("..")) return false;
+  }
+  return true;
+}
+
+/**
+ * The cautious level: a command runs unless a piece of it is risky or
+ * unusual. Every piece of a pipeline, chain or `$(…)` is looked at.
+ */
+function classifyCautious(command: string): PolicyDecision {
+  const secret = command.split(/[\s'"=<>;|&()]+/).find((word) => word && isSecretPath(word));
+  if (secret) return ask("Touches a file that holds credentials.");
+  if (!redirectIsOrdinary(command)) return ask("Writes a file outside the folder it is working in, through a shell redirect.");
+  for (const segment of command.split(/&&|\|\||;|\||\n|\$\(|`|\(|\)/)) {
+    const risk = riskOfSegment(segment);
+    if (risk) return ask(risk);
+  }
+  return ALLOW;
+}
+
+export function classifyBashCommand(command: string, level: ChatPermissionLevel = "ask"): PolicyDecision {
   const trimmed = command.trim();
-  if (!trimmed) return ALLOW;
+  if (!trimmed || level === "full") return ALLOW;
+  if (level === "cautious") return classifyCautious(trimmed);
 
   if (/(^|[\s;&|])sudo\b/.test(trimmed)) return ask("Runs a command as administrator (sudo).");
   if (ESCAPES.test(trimmed)) return ask("Runs a command built from another command's output, which can't be checked in advance.");
@@ -163,7 +267,29 @@ function filePathOf(input: Record<string, unknown>): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** AgentOS's own tools that only look. Kept in step with their `readOnlyHint` by a test. */
+export const AGENTOS_READ_TOOLS = new Set([
+  "today_agenda",
+  "list_calendar_events",
+  "search_memory",
+  "read_note",
+  "list_projects",
+  "list_tasks",
+  "check_mail",
+  "read_email",
+  "overdue_invoices",
+  "list_specialists",
+  "list_connected_apps",
+  "find_app_actions",
+]);
+
+/** The tool that calls any AgentOS route (agentos-tools.ts). */
+const AGENTOS_REQUEST_TOOL = `${AGENTOS_TOOL_PREFIX}agentos_request`;
+
 export function decideToolUse(toolName: string, input: Record<string, unknown>, context: PolicyContext): PolicyDecision {
+  const level = context.level ?? "ask";
+  if (level === "full") return ALLOW;
+
   if (READ_ONLY_TOOLS.has(toolName)) {
     const file = filePathOf(input);
     if (file && isSecretPath(file)) return ask("Reads a file that holds credentials.");
@@ -185,7 +311,7 @@ export function decideToolUse(toolName: string, input: Record<string, unknown>, 
 
   if (toolName === "Bash") {
     const command = typeof input.command === "string" ? input.command : "";
-    return classifyBashCommand(command);
+    return classifyBashCommand(command, level);
   }
 
   // Stops a background command this chat started: undoing its own work.
@@ -196,9 +322,17 @@ export function decideToolUse(toolName: string, input: Record<string, unknown>, 
   const gated = gatedReason(toolName);
   if (gated) return ask(gated);
 
+  // Any AgentOS route: looking is free, a change is asked about.
+  if (toolName === AGENTOS_REQUEST_TOOL) {
+    return String(input.method ?? "GET").toUpperCase() === "GET" ? ALLOW : ask("Changes something in AgentOS through its API. Check the route and what it sends.");
+  }
+
   // The rest read, add tasks and notes, save drafts and start Operator runs.
-  // None sends, deletes or spends, so none asks.
-  if (toolName.startsWith(AGENTOS_TOOL_PREFIX)) return ALLOW;
+  // None sends, deletes or spends, so only the ask-everything level asks.
+  if (toolName.startsWith(AGENTOS_TOOL_PREFIX)) {
+    if (level === "ask" && !AGENTOS_READ_TOOLS.has(toolName.slice(AGENTOS_TOOL_PREFIX.length))) return ask("Changes something in AgentOS. You chose to be asked about everything.");
+    return ALLOW;
+  }
 
   if (toolName.startsWith("mcp__")) return ask("Uses an external connector, which can act outside this machine.");
 
@@ -223,6 +357,8 @@ export function summariseToolInput(toolName: string, input: Record<string, unkno
     return undefined;
   };
 
+  if (toolName === AGENTOS_REQUEST_TOOL) return `${String(input.method ?? "GET").toUpperCase()} ${String(input.route ?? "")}`.slice(0, 160);
+
   const detail =
     toolName === "Bash"
       ? pick("command")
@@ -237,6 +373,7 @@ export function summariseToolInput(toolName: string, input: Record<string, unkno
  * Every file has to pass on its own; one outside the project is enough to ask.
  */
 export function decideFileChanges(paths: readonly string[], context: PolicyContext): PolicyDecision {
+  if (context.level === "full") return ALLOW;
   if (paths.length === 0) return ask("Changes files it didn't name.");
   for (const file of paths) {
     const verdict = decideToolUse("Edit", { file_path: file }, context);
@@ -268,6 +405,7 @@ function commandOf(rawInput: unknown): string | undefined {
  * the old path.
  */
 export function decideAcpToolCall(call: AcpToolCall, context: PolicyContext): PolicyDecision {
+  if (context.level === "full") return ALLOW;
   const paths = (call.locations ?? []).map((location) => location.path).filter(Boolean);
 
   switch (call.kind) {
@@ -285,7 +423,7 @@ export function decideAcpToolCall(call: AcpToolCall, context: PolicyContext): Po
       return ask("Moves or renames files.");
     case "execute": {
       const command = commandOf(call.rawInput);
-      return command === undefined ? ask("Runs a command it didn't show.") : classifyBashCommand(command);
+      return command === undefined ? ask("Runs a command it didn't show.") : classifyBashCommand(command, context.level);
     }
     default:
       return ask(`Uses ${call.title ?? call.kind ?? "a tool"}, which AgentOS doesn't recognise as safe.`);

@@ -295,7 +295,7 @@ async function runCodexTurn(input: RunTurnInput): Promise<void> {
 
     if (method === "item/commandExecution/requestApproval") {
       const command = request.command ?? "";
-      const verdict = textOnlyVerdict(input.policy) ?? classifyBashCommand(command);
+      const verdict = textOnlyVerdict(input.policy) ?? classifyBashCommand(command, input.policy.level);
       if (verdict.decision === "allow") return { decision: "accept" };
       const allowed = await input.requestApproval({ tool: "Bash", summary: oneLine(command), reason: verdict.reason, signal: input.controller.signal }).catch(() => false);
       if (!allowed) deny(itemId);
