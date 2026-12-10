@@ -42,6 +42,8 @@ const ToolkitsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   category: z.string().trim().max(80).optional(),
   cursor: z.string().max(400).optional(),
+  // The page shows a handful at a time, so a long list is never asked for.
+  limit: z.coerce.number().int().min(1).max(24).optional(),
 });
 
 composioRouter.get("/toolkits", async (request, response) => {

@@ -1,4 +1,4 @@
-import { ChevronDown, Plug, Search } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Plug, Search } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ComposioAccount, ComposioActionClass, ComposioApp, ComposioToolkit } from "@shared/composio-types";
@@ -13,7 +13,7 @@ import {
   useUpdateComposioApp,
 } from "@/lib/agentos/composio";
 import { cn } from "@/lib/utils";
-import { ACTION_CLASSES, accountSummary, needsSignIn, policySummary } from "./composio-model";
+import { ACTION_CLASSES, CATALOG_PAGE_SIZES, DEFAULT_CATALOG_PAGE_SIZE, accountSummary, catalogRange, needsSignIn, policySummary, type CatalogPageSize } from "./composio-model";
 import { POLICY_OPTIONS } from "./connectors-model";
 
 /**
@@ -309,23 +309,32 @@ function PolicyRow({ app, actionClass, label, hint }: { app: ComposioApp; action
 /** Long enough that typing a word sends one search, not one per letter. */
 const SEARCH_DEBOUNCE_MS = 300;
 
+const PAGE_SIZE_OPTIONS = CATALOG_PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }));
+
 function AppCatalog({ connected }: { connected: ReadonlySet<string> }) {
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
+  const [pageSize, setPageSize] = useState<CatalogPageSize>(DEFAULT_CATALOG_PAGE_SIZE);
+  // Where each page after the first starts. Empty is the first page.
+  const [cursors, setCursors] = useState<string[]>([]);
   const searchId = useId();
   const categoryId = useId();
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(typed.trim()), SEARCH_DEBOUNCE_MS);
+    const timer = window.setTimeout(() => {
+      setSearch(typed.trim());
+      setCursors([]);
+    }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [typed]);
 
   const categories = useComposioCategories(true);
-  const catalog = useComposioToolkits({ search, category, enabled: true });
+  const catalog = useComposioToolkits({ search, category, limit: pageSize, cursor: cursors.at(-1), enabled: true });
   const connect = useConnectComposioApp();
-  const toolkits = useMemo(() => catalog.data?.pages.flatMap((page) => page.items) ?? [], [catalog.data]);
-  const total = catalog.data?.pages[0]?.total;
+  const toolkits = catalog.data?.items ?? [];
+  const total = catalog.data?.total;
+  const nextCursor = catalog.isPlaceholderData ? undefined : catalog.data?.nextCursor;
 
   return (
     <div className="mt-6">
@@ -347,7 +356,13 @@ function AppCatalog({ connected }: { connected: ReadonlySet<string> }) {
         </label>
         <label htmlFor={categoryId} className="w-full sm:w-56">
           <FieldLabel>Category</FieldLabel>
-          <select id={categoryId} value={category} onChange={(event) => setCategory(event.target.value)} className={cn(PAPER_INPUT, "w-full", PAPER_FOCUS)}>
+          <select
+            id={categoryId}
+            value={category}
+            onChange={(event) => {
+              setCategory(event.target.value);
+              setCursors([]);
+            }} className={cn(PAPER_INPUT, "w-full", PAPER_FOCUS)}>
             <option value="">All categories</option>
             {(categories.data ?? []).map((entry) => (
               <option key={entry.id} value={entry.id}>
@@ -359,7 +374,7 @@ function AppCatalog({ connected }: { connected: ReadonlySet<string> }) {
       </div>
 
       <p className="mt-3 text-[13px] text-paper-sage tabular-nums" aria-live="polite">
-        {catalog.isFetching && !catalog.isFetchingNextPage ? "Searching…" : total !== undefined ? `${total.toLocaleString("en-ZA")} ${total === 1 ? "app" : "apps"}` : " "}
+        {catalog.isFetching ? "Searching…" : toolkits.length > 0 ? catalogRange({ page: cursors.length, pageSize, shown: toolkits.length, total }) : " "}
       </p>
 
       {catalog.isError && toolkits.length === 0 ? (
@@ -379,10 +394,33 @@ function AppCatalog({ connected }: { connected: ReadonlySet<string> }) {
         </ul>
       ) : null}
 
-      {catalog.hasNextPage ? (
-        <PaperButton variant="ghost" className="mt-3" disabled={catalog.isFetchingNextPage} onClick={() => void catalog.fetchNextPage()}>
-          {catalog.isFetchingNextPage ? "Loading…" : "Show more"}
-        </PaperButton>
+      {toolkits.length > 0 ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex items-center gap-2">
+            <PaperButton variant="ghost" disabled={cursors.length === 0} onClick={() => setCursors((stack) => stack.slice(0, -1))}>
+              <ChevronLeft className="size-3.5" aria-hidden="true" />
+              Previous
+            </PaperButton>
+            <PaperButton variant="ghost" disabled={!nextCursor} onClick={() => nextCursor && setCursors((stack) => [...stack, nextCursor])}>
+              Next
+              <ChevronRight className="size-3.5" aria-hidden="true" />
+            </PaperButton>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[13px] text-paper-sage" aria-hidden="true">
+              Per page
+            </span>
+            <SegmentedControl
+              label="Apps per page"
+              options={PAGE_SIZE_OPTIONS}
+              value={String(pageSize)}
+              onChange={(size) => {
+                setPageSize(Number(size) as CatalogPageSize);
+                setCursors([]);
+              }}
+            />
+          </div>
+        </div>
       ) : null}
     </div>
   );

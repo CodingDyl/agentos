@@ -451,6 +451,20 @@ describe("the routes", () => {
     assert.equal(seen.at(-1)?.query.get("search"), "notion");
   });
 
+  it("asks Composio for only as many apps as the page shows", async () => {
+    assert.equal((await fetch(`${base}/toolkits?limit=5`)).status, 200);
+    assert.equal(seen.at(-1)?.query.get("limit"), "5");
+    assert.equal(seen.at(-1)?.query.get("sort_by"), "usage");
+  });
+
+  it("refuses a page size that isn't a small whole number", async () => {
+    for (const limit of ["500", "0", "2.5", "many"]) {
+      const before = seen.length;
+      assert.equal((await fetch(`${base}/toolkits?limit=${limit}`)).status, 400, limit);
+      assert.equal(seen.length, before, limit);
+    }
+  });
+
   it("starts a sign-in with one session, keeping several accounts possible", async () => {
     for (const toolkit of ["notion", "gmail"]) {
       const response = await post("/connect", { toolkit });

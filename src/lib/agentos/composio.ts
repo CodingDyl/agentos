@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ComposioAppsResponseSchema,
   ComposioCategoriesSchema,
@@ -58,22 +58,21 @@ export function useComposioApps() {
   });
 }
 
-export function useComposioToolkits(input: { search: string; category: string; enabled: boolean }) {
-  return useInfiniteQuery({
-    queryKey: [...connectorsKey(), "composio", "toolkits", input.search, input.category],
+/** One page of the catalog. The last page stays on screen while the next one loads. */
+export function useComposioToolkits(input: { search: string; category: string; limit: number; cursor?: string; enabled: boolean }) {
+  return useQuery({
+    queryKey: [...connectorsKey(), "composio", "toolkits", input.search, input.category, input.limit, input.cursor ?? ""],
     enabled: input.enabled,
-    initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
-      const query = new URLSearchParams();
+    queryFn: async () => {
+      const query = new URLSearchParams({ limit: String(input.limit) });
       if (input.search) query.set("search", input.search);
       if (input.category) query.set("category", input.category);
-      if (pageParam) query.set("cursor", pageParam);
+      if (input.cursor) query.set("cursor", input.cursor);
       const parsed = ComposioToolkitPageSchema.safeParse(await request(`/api/composio/toolkits?${query.toString()}`));
       if (!parsed.success) throw new AgentOSRequestError("The app catalog came back in an unexpected shape.");
       return parsed.data;
     },
-    getNextPageParam: (page) => page.nextCursor,
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
     retry: 1,
     networkMode: "always",

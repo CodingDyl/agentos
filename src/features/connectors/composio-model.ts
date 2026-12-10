@@ -35,3 +35,19 @@ export function isAppUsable(app: Pick<ComposioApp, "enabled" | "accounts">): boo
 export function needsSignIn(app: Pick<ComposioApp, "accounts">): boolean {
   return app.accounts.length > 0 && app.accounts.every((account) => account.status !== "ACTIVE");
 }
+
+/**
+ * The catalog shows a few apps at a time, the most used first. A long list
+ * of rows and logos made the whole page slow, and search finds the rest.
+ */
+export const CATALOG_PAGE_SIZES = [5, 10] as const;
+export type CatalogPageSize = (typeof CATALOG_PAGE_SIZES)[number];
+export const DEFAULT_CATALOG_PAGE_SIZE: CatalogPageSize = 5;
+
+/** "1–5 of 1 728 apps": which apps are on screen, out of how many. */
+export function catalogRange(input: { page: number; pageSize: number; shown: number; total: number | undefined }): string {
+  if (input.total === 1) return "1 app";
+  const first = input.page * input.pageSize + 1;
+  const range = `${first}–${first + input.shown - 1}`;
+  return input.total === undefined ? range : `${range} of ${input.total.toLocaleString("en-ZA")} apps`;
+}
