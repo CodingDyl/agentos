@@ -54,6 +54,9 @@ const FILE_WRITE_SIGNALS =
   /\b(modify|edit|change|update|create|write|implement|refactor|fix|delete|rename)\b[^.]{0,60}\b(files?|repo(sitory)?|codebase|code|app|application)\b/i;
 const WEB_SIGNALS =
   /\b(current|latest|today'?s|online|on the web|search the web|web ?search|news|price of|as of (now|today))\b/i;
+/** An outright request to go online, as opposed to a word like "current". */
+const EXPLICIT_WEB_SIGNALS =
+  /\b(on the web|search (the )?(web|internet)|web ?search|look (it |this |that )?up online|latest news)\b/i;
 const VISION_SIGNALS = /\b(image|screenshot|photo|picture|diagram|figure)\b/i;
 const PLANNING_SIGNALS =
   /\b(architect(ure)?|design the system|plan|strategy|trade-?offs?|end.to.end|whole|entire|redesign|across)\b/i;
@@ -105,11 +108,15 @@ function decideCapabilities(
   }
 
   if ((input.validationCommands?.length ?? 0) > 0) needs.add("tools");
-  if (WEB_SIGNALS.test(input.objective)) needs.add("web");
   // A task that edits a repository is code that may be *about* photos; it does
   // not need a worker that can look at one. Such a task can still demand vision
   // explicitly through its metadata capabilities (added above).
   const writesCode = needs.has("file_writes") || needs.has("repository");
+  // The same holds for the web: "the current pipeline" in a coding brief is not
+  // a request to go online, so a repository task needs an outright one.
+  if ((writesCode ? EXPLICIT_WEB_SIGNALS : WEB_SIGNALS).test(input.objective)) {
+    needs.add("web");
+  }
   if (!writesCode && VISION_SIGNALS.test(text) && /\b(image|screenshot|photo|picture)\b/i.test(text)) {
     needs.add("vision");
   }

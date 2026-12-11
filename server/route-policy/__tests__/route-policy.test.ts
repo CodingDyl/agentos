@@ -115,6 +115,23 @@ describe("profileTask", () => {
     assert.ok(profile.requiredCapabilities.includes("web"));
   });
 
+  it("does not read 'current' in a repository coding task as a need for the web", () => {
+    const profile = profileTask({
+      objective: "Improve the current Traction pipeline in server/traction",
+      repoPath: "/repo",
+    });
+    assert.equal(profile.category, "coding");
+    assert.ok(!profile.requiredCapabilities.includes("web"));
+  });
+
+  it("still needs the web when a repository task asks for a web search", () => {
+    const profile = profileTask({
+      objective: "Search the web for the latest zod release notes, then update the schemas",
+      repoPath: "/repo",
+    });
+    assert.ok(profile.requiredCapabilities.includes("web"));
+  });
+
   it("prefers explicit metadata over rules", () => {
     const profile = profileTask({
       objective: "Summarise these notes",
@@ -156,6 +173,22 @@ describe("decideRoute", () => {
     assert.match(why ?? "", /Lacks required capability: .*tools/);
     // The text-only model is never a fallback for tool work either.
     assert.equal(record.fallbackPlan.length, 0);
+  });
+
+  it("gives a repository task that says 'current' to a code worker with no web access", () => {
+    const codeWorker: ExecutionOption = {
+      ...claude,
+      id: "claude-code",
+      workerId: "claude-code",
+      capabilities: ["text", "structured_output", "tools", "repository", "file_writes"],
+    };
+    const record = route(
+      "Improve the current Traction pipeline in server/traction",
+      [qwen, codeWorker],
+      { repoPath: "/repo" },
+    );
+    assert.equal(record.status, "selected");
+    assert.equal(record.selected?.optionId, "claude-code");
   });
 
   it("does not truncate: input over the local limit is rejected, and routed elsewhere", () => {
