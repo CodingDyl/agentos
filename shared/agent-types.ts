@@ -32,6 +32,32 @@ export type AgentSchedule = z.infer<typeof AgentScheduleSchema>;
 export const AgentModelRoutesSchema = ModelRoutingTableSchema.partial();
 export type AgentModelRoutes = z.infer<typeof AgentModelRoutesSchema>;
 
+export const AgentLessonStatusSchema = z.enum(["proposed", "active"]);
+export type AgentLessonStatus = z.infer<typeof AgentLessonStatusSchema>;
+
+/**
+ * A lesson learned from the owner's feedback. The text is the rule plus why it
+ * matters. Lessons are context for the specialist, not permissions: they never
+ * widen tools, connectors or approvals. `proposed` lessons wait for the owner's
+ * OK and are never loaded into a job; `active` ones are approved.
+ */
+export const AgentLessonSchema = z.object({
+  id: z.string().min(1).max(80),
+  text: z.string().trim().min(10).max(600),
+  status: AgentLessonStatusSchema,
+  sourceJobId: z.string().min(1).max(120).optional(),
+  sourceType: z.enum(["job-rejected", "job-revision", "visual-revision", "manual"]).default("manual"),
+  createdAt: z.string(),
+  approvedAt: z.string().optional(),
+});
+export type AgentLesson = z.infer<typeof AgentLessonSchema>;
+
+export const AgentLessonPatchSchema = z.object({
+  text: z.string().trim().min(10).max(600).optional(),
+  status: z.literal("active").optional(),
+});
+export type AgentLessonPatch = z.infer<typeof AgentLessonPatchSchema>;
+
 export const AgentRecordSchema = z.object({
   id: AgentIdSchema,
   name: z.string().trim().min(1).max(80),
@@ -56,6 +82,7 @@ export const AgentRecordSchema = z.object({
   linkedWorkspaces: z.array(z.string().trim().min(1).max(80)).max(40).default([]),
   schedules: z.array(AgentScheduleSchema).max(20).default([]),
   memoryNotes: z.string().trim().max(8_000).default(""),
+  lessons: z.array(AgentLessonSchema).max(60).default([]),
   /** Words the free-form heuristic scores against. */
   keywords: z.array(z.string().trim().min(1).max(40)).max(40).default([]),
   createdAt: z.string(),
@@ -67,6 +94,9 @@ export const AgentPatchSchema = AgentRecordSchema.omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+  // Lessons change only through the lesson functions, so a stale edit form
+  // cannot overwrite lessons proposed while it was open.
+  lessons: true,
 }).partial();
 export type AgentPatch = z.infer<typeof AgentPatchSchema>;
 
