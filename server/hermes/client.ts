@@ -178,7 +178,32 @@ function readReplyText(payload: unknown): string {
     throw new HermesError("Hermes returned an empty response.", "failed");
   }
 
+  const providerFailure = readProviderFailure(content);
+  if (providerFailure) throw new HermesError(providerFailure, "failed");
+
   return content;
+}
+
+/**
+ * Hermes answers 200 with a chat message when its model provider fails
+ * ("OpenRouter didn't answer after 3 attempts ... Provider said: HTTP 404 ...").
+ * Read as a reply, that notice reached parsers and became "not with an email
+ * AgentOS could read". Both markers must appear, so ordinary replies pass.
+ */
+function readProviderFailure(content: string): string | undefined {
+  // Out of credits is its own notice, and it starts the reply. Read as a
+  // worker review it became "No verdict" on work that was never reviewed.
+  if (/^\s*Billing or credits exhausted: HTTP 402\b/i.test(content)) {
+    const model = /exhausted for ([\w./:-]*\w)/i.exec(content)?.[1];
+    const link = /https:\/\/[^\s]+\/credits\b/i.exec(content)?.[0];
+    return `Hermes could not answer: its AI provider's credits are exhausted${model ? ` for ${model}` : ""}. Add credits${link ? ` at ${link}` : ""}, then try again.`;
+  }
+
+  if (!/didn't answer after \d+ attempts/i.test(content)) return undefined;
+  const said = /^Provider said:\s*(.+)$/im.exec(content);
+  if (!said) return undefined;
+  const detail = said[1].trim().slice(0, 300).replace(/[.!?]?$/, ".");
+  return `Hermes' AI model did not answer. ${detail} Change the model in Hermes (hermes model) and try again.`;
 }
 
 /**
