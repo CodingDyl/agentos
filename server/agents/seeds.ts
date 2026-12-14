@@ -10,8 +10,8 @@ import type { AgentRecord } from "../../shared/agent-types";
 const STAMP = "2026-01-01T00:00:00.000Z";
 
 function seed(
-  partial: Omit<AgentRecord, "createdAt" | "updatedAt" | "standingInstructions" | "modelRoutes" | "allowedModelOverrides" | "allowedTools" | "allowedConnectors" | "allowedSkills" | "linkedWorkspaces" | "schedules" | "memoryNotes" | "keywords" | "creditCeilingUsd"> &
-    Partial<Pick<AgentRecord, "standingInstructions" | "modelRoutes" | "allowedModelOverrides" | "allowedTools" | "allowedConnectors" | "allowedSkills" | "linkedWorkspaces" | "schedules" | "memoryNotes" | "keywords" | "creditCeilingUsd" | "effort">>,
+  partial: Omit<AgentRecord, "createdAt" | "updatedAt" | "standingInstructions" | "modelRoutes" | "allowedModelOverrides" | "allowedTools" | "allowedConnectors" | "allowedSkills" | "linkedWorkspaces" | "schedules" | "memoryNotes" | "lessons" | "keywords" | "creditCeilingUsd"> &
+    Partial<Pick<AgentRecord, "standingInstructions" | "modelRoutes" | "allowedModelOverrides" | "allowedTools" | "allowedConnectors" | "allowedSkills" | "linkedWorkspaces" | "schedules" | "memoryNotes" | "lessons" | "keywords" | "creditCeilingUsd" | "effort">>,
 ): AgentRecord {
   return {
     standingInstructions: "",
@@ -23,6 +23,7 @@ function seed(
     linkedWorkspaces: [],
     schedules: [],
     memoryNotes: "",
+    lessons: [],
     keywords: [],
     creditCeilingUsd: 40,
     createdAt: STAMP,

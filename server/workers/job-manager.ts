@@ -587,6 +587,7 @@ const LIVE: readonly WorkerJobStatus[] = [
 
 function interruptionMessage(job: WorkerJob, reason: string): string {
   const last = job.lastEventAt ?? job.startedAt ?? job.createdAt;
+  // Landed, but with no source repository to run the check in again.
   if (job.integratedCommit) return landedInterruptionMessage(job, reason);
   return `Interrupted: ${reason} (last activity ${last}). The work cannot be resumed; retry to start a fresh run.`;
 }
@@ -649,6 +650,19 @@ export async function reconcileInterruptedJobs(
     if (bridgeWorker) {
       emit(job.id, "job.progress", "AgentOS restarted. Still awaiting the result file", { resultPath: job.bridge?.resultPath });
       void run(job, bridgeWorker);
+      continue;
+    }
+
+    // The work is already on the branch; only the check after landing was cut
+    // off. Landing server files restarts a dev server that watches them, so
+    // this is AgentOS loading the new code, not a failure. The job stays in
+    // validating and the caller runs the check again; only that check failing
+    // makes the job failed.
+    if (job.integratedCommit && job.sourceRepoPath) {
+      const checking: WorkerJob = { ...job, status: "validating", error: undefined, stalledSince: undefined };
+      await saveJob(checking);
+      emit(job.id, "job.progress", "AgentOS restarted before the check after landing finished. The work is on the branch; running the check again.");
+      interrupted.push(checking);
       continue;
     }
 

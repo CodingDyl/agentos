@@ -1,6 +1,13 @@
 import express from "express";
 import { AgentPatchSchema } from "../../shared/agent-types";
-import { getAgentRecord, listAgentRecords, AgentStoreError, updateAgentRecord } from "./store";
+import {
+  AgentStoreError,
+  deleteAgentLesson,
+  getAgentRecord,
+  listAgentRecords,
+  updateAgentLesson,
+  updateAgentRecord,
+} from "./store";
 import { isOpenJob, jobSummary, jobsForAgent, spendForAgent } from "./spend";
 
 /**
@@ -63,6 +70,35 @@ agentsRouter.get("/:id", async (request, response) => {
   } catch (error) {
     console.error("[agentos] agent could not be read:", error);
     response.status(500).json({ error: "That agent could not be read." });
+  }
+});
+
+// The middleware above returns 415 for any non-GET request without a JSON body,
+// so DELETE must be sent with a JSON body (`{}`) and a JSON content type.
+agentsRouter.patch("/:id/lessons/:lessonId", (request, response) => {
+  try {
+    response.json({ lesson: updateAgentLesson(request.params.id, request.params.lessonId, request.body) });
+  } catch (error) {
+    if (error instanceof AgentStoreError) {
+      response.status(error.status).json({ error: error.message });
+      return;
+    }
+    console.error("[agentos] lesson could not be saved:", error);
+    response.status(500).json({ error: "That lesson could not be saved." });
+  }
+});
+
+agentsRouter.delete("/:id/lessons/:lessonId", (request, response) => {
+  try {
+    deleteAgentLesson(request.params.id, request.params.lessonId);
+    response.json({ ok: true });
+  } catch (error) {
+    if (error instanceof AgentStoreError) {
+      response.status(error.status).json({ error: error.message });
+      return;
+    }
+    console.error("[agentos] lesson could not be deleted:", error);
+    response.status(500).json({ error: "That lesson could not be deleted." });
   }
 });
 

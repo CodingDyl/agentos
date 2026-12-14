@@ -89,7 +89,7 @@ describe("work that has landed survives a restart", () => {
     assert.equal((await readJob(job.id))?.status, "completed");
   });
 
-  it("does not tell the operator to retry work that already landed", async () => {
+  it("keeps a landed job out of failed when a restart cuts its check off", async () => {
     const { job, repo } = await repoWithJob("landed", ["true"]);
     const sha = await git(repo, "rev-parse", "HEAD");
     await saveJob({ ...job, status: "integrating", integratedCommit: sha });
@@ -97,10 +97,11 @@ describe("work that has landed survives a restart", () => {
     const interrupted = await reconcileInterruptedJobs("Nothing is executing this job");
     const swept = interrupted.find((entry) => entry.id === job.id);
 
-    assert.equal(swept?.status, "failed");
-    assert.match(swept?.error ?? "", /landed as/);
-    assert.match(swept?.error ?? "", /Do not retry/);
-    assert.doesNotMatch(swept?.error ?? "", /start a fresh run/);
+    // Landing server files restarts a dev server that watches them. That is
+    // AgentOS loading the new code, not a failure the operator must act on.
+    assert.equal(swept?.status, "validating");
+    assert.equal(swept?.error, undefined);
+    assert.equal(swept?.interruptedAt, undefined);
     assert.equal(swept?.integratedCommit, sha, "the landing is kept");
     assert.deepEqual(landedAndInterrupted(interrupted).map((entry) => entry.id), [job.id]);
   });
@@ -122,14 +123,39 @@ describe("work that has landed survives a restart", () => {
     const sha = (await readJob(job.id))?.integratedCommit;
     assert.ok(sha);
 
-    // The state a restart leaves: landed, then marked failed by the sweep.
+    // The state a restart leaves: landed, and put back to validating by the sweep.
     const landed = await readJob(job.id);
-    await saveJob({ ...landed!, status: "failed", error: "cut off", integratedCommit: sha });
+    await saveJob({ ...landed!, status: "validating", completedAt: undefined, integratedCommit: sha });
     assert.equal(await git(repo, "rev-parse", "HEAD"), sha);
 
     const result = await validateJob(job.id);
     assert.equal(result.ok, true);
     assert.equal((await readJob(job.id))?.status, "completed");
+  });
+
+  it("is not swept a second time while its check is running again", async () => {
+    const { job, repo } = await repoWithJob("held", ["sleep 1"]);
+    const sha = await git(repo, "rev-parse", "HEAD");
+    await saveJob({ ...job, status: "validating", integratedCommit: sha });
+
+    const checking = validateJob(job.id);
+    await sleep(200);
+    const swept = await reconcileInterruptedJobs("Nothing is executing this job");
+    assert.deepEqual(swept.filter((entry) => entry.id === job.id), []);
+    assert.equal((await checking).ok, true);
+  });
+
+  it("fails a landed job only when the check that is run again fails", async () => {
+    const { job, repo } = await repoWithJob("recheck-fails", ["false"]);
+    const sha = await git(repo, "rev-parse", "HEAD");
+    await saveJob({ ...job, status: "validating", integratedCommit: sha });
+
+    const result = await validateJob(job.id);
+    assert.equal(result.ok, false);
+    const after = await readJob(job.id);
+    assert.equal(after?.status, "failed");
+    assert.match(after?.error ?? "", /validation failed in the source repository/);
+    assert.equal(after?.integratedCommit, sha);
   });
 });
 
