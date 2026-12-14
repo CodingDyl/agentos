@@ -178,6 +178,34 @@ describe("failure classification", () => {
     );
   });
 
+  it("reports Hermes' out-of-credits notice as failed, not as a reply", async () => {
+    // The real reply to two worker reviews on 2026-12-14. Read as a review, it
+    // became "No verdict" and told the owner to change the acceptance criteria.
+    const notice =
+      "Billing or credits exhausted: HTTP 402: This request's maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size.\n\n" +
+      "OpenRouter reported that billing, credits, or account entitlement is exhausted for google/gemini-3.8-flash.\n" +
+      "Add credits or update billing with that provider, then retry.\n" +
+      "OpenRouter billing: https://openrouter.ai/settings/credits\n" +
+      "You can switch providers temporarily with /model <model> --provider <provider>.";
+    stubFetch(() => jsonResponse({ choices: [{ message: { content: notice } }] }));
+
+    await assert.rejects(
+      sendToHermes("ping"),
+      (error: HermesError) =>
+        error instanceof HermesError &&
+        error.reason === "failed" &&
+        /credits/i.test(error.message) &&
+        error.message.includes("google/gemini-3.8-flash") &&
+        error.message.includes("https://openrouter.ai/settings/credits"),
+    );
+  });
+
+  it("still returns a normal reply that talks about billing and credits", async () => {
+    const content = "The client asked about billing. Credits exhausted on their plan, so they got HTTP 402: from Stripe. Add credits or update billing with that provider, they said.";
+    stubFetch(() => jsonResponse({ choices: [{ message: { content } }] }));
+    assert.equal(await sendToHermes("ping"), content);
+  });
+
   it("still returns a normal reply that mentions a provider", async () => {
     const content = "Provider said they would call back. The client didn't answer after 3 attempts at email.";
     stubFetch(() => jsonResponse({ choices: [{ message: { content } }] }));

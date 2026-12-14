@@ -191,6 +191,14 @@ function readReplyText(payload: unknown): string {
  * AgentOS could read". Both markers must appear, so ordinary replies pass.
  */
 function readProviderFailure(content: string): string | undefined {
+  // Out of credits is its own notice, and it starts the reply. Read as a
+  // worker review it became "No verdict" on work that was never reviewed.
+  if (/^\s*Billing or credits exhausted: HTTP 402\b/i.test(content)) {
+    const model = /exhausted for ([\w./:-]*\w)/i.exec(content)?.[1];
+    const link = /https:\/\/[^\s]+\/credits\b/i.exec(content)?.[0];
+    return `Hermes could not answer: its AI provider's credits are exhausted${model ? ` for ${model}` : ""}. Add credits${link ? ` at ${link}` : ""}, then try again.`;
+  }
+
   if (!/didn't answer after \d+ attempts/i.test(content)) return undefined;
   const said = /^Provider said:\s*(.+)$/im.exec(content);
   if (!said) return undefined;
