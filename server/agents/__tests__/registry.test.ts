@@ -98,7 +98,8 @@ describe("specialist lessons", () => {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as { agents: Array<Record<string, unknown>> };
     const count = parsed.agents.length;
     parsed.agents = parsed.agents.map((agent) => {
-      const { lessons: _lessons, ...rest } = agent;
+      const rest = { ...agent };
+      delete rest.lessons;
       return rest;
     });
     fs.writeFileSync(file, `${JSON.stringify(parsed, null, 2)}\n`);

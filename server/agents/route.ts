@@ -7,6 +7,7 @@ import type { WorkerJobRequest } from "../../shared/worker-types";
 import { answerAs, isJevConfigured, sendToJev, type JevAnswer, type JevRequestBody } from "../mail/jev-client";
 import { isAiEnabled } from "../ai-stack/settings";
 import { AgentIdSchema } from "../../shared/agent-types";
+import { formatAgentLessons, selectAgentLessons } from "./lessons";
 import { getAgentRecord, listAgentRecords } from "./store";
 import { agentIdForFlow, DEFAULT_AGENT_ID } from "./seeds";
 
@@ -204,11 +205,15 @@ export function applyAgentLaunchPolicy(input: ApplyAgentLaunchInput): {
     override && (allowed.length === 0 || allowed.includes(override)) ? override : undefined;
 
   const extraAllowedTools = unique([...(request.extraAllowedTools ?? []), ...agent.allowedTools]);
+  const lessonBlock = brief
+    ? formatAgentLessons(agent, selectAgentLessons(agent.lessons ?? [], request.objective))
+    : undefined;
   const constraints = brief
     ? [
         `Owned by ${agent.name} (${agent.id}). ${agent.role}`,
         ...(agent.standingInstructions ? [agent.standingInstructions] : []),
         ...(agent.memoryNotes ? [`Memory notes: ${agent.memoryNotes}`] : []),
+        ...(lessonBlock ? [lessonBlock] : []),
         ...(request.constraints ?? []),
       ]
     : request.constraints;

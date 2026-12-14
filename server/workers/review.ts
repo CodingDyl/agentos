@@ -153,7 +153,12 @@ async function recheckLandedJob(job: WorkerJob): Promise<ActionResult> {
   );
 
   if (!outcome.passed) {
-    const failed = await update(job, { result: { ...(job.result ?? { summary: "" }), tests: outcome.results } });
+    const failed = await update(job, {
+      status: "failed",
+      completedAt: job.completedAt ?? new Date().toISOString(),
+      error: "The work was integrated, but validation failed in the source repository afterwards.",
+      result: { ...(job.result ?? { summary: "" }), tests: outcome.results },
+    });
     return { ok: false, error: "Validation still fails in the source repository.", job: failed };
   }
 
@@ -181,8 +186,10 @@ export async function validateJob(jobId: string): Promise<ActionResult> {
 
   // Work that already landed but failed its check in the source repository:
   // the check is what is re-run, there, and a pass finishes the job.
-  if (job.status === "failed" && job.integratedCommit && job.sourceRepoPath) {
-    return recheckLandedJob(job);
+  // The same goes for a landed job a restart cut off mid-check (validating).
+  // Held, so the liveness sweep does not start the same check a second time.
+  if ((job.status === "failed" || job.status === "validating") && job.integratedCommit && job.sourceRepoPath) {
+    return holding(job.id, () => recheckLandedJob(job));
   }
 
   if (!job.worktreePath) {

@@ -194,7 +194,7 @@ export function proposeAgentLesson(
     createdAt: new Date().toISOString(),
   };
 
-  let lessons = [...agent.lessons];
+  const lessons = [...agent.lessons];
   const dropOldestProposed = (): boolean => {
     const at = lessons.findIndex((entry) => entry.status === "proposed");
     if (at < 0) return false;
