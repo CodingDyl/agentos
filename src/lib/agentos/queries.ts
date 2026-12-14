@@ -53,7 +53,7 @@ import {
 } from "./client";
 import type { AutomationControl } from "@shared/agentos-types";
 import type { MissionControlData } from "@shared/mission-control-types";
-import { getAiStack, saveModelRouting, setAiEnabled, setAiModel } from "./client";
+import { getAiStack, saveModelRouting, setAiEnabled, setAiModel, setPlansOnly } from "./client";
 import {
   createTaskFromSeoFinding,
   getProjectSeo,
@@ -565,6 +565,22 @@ export function useAiStack() {
  * Switches one AI on or off. Refreshes the workers list too, because a
  * switched-off worker reads as unavailable there as well.
  */
+export function useSetPlansOnly() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: setPlansOnly,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.aiStack() });
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.workers() });
+      void queryClient.invalidateQueries({ queryKey: [...agentosKeys.all, "execution-options"] });
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.missionControl() });
+    },
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
 export function useSetAiEnabled() {
   const queryClient = useQueryClient();
 

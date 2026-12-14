@@ -1,6 +1,7 @@
 import type { AgentFailureReason, AgentStatus } from "../../shared/agentos-types";
 import type { UsageContext, UsageOperation } from "../../shared/usage-types";
-import { isAiEnabled, switchedOffReason } from "../ai-stack/settings";
+import { isPlansOnly, isAiEnabled, switchedOffReason } from "../ai-stack/settings";
+import { answerOnPlan, PlanTextError } from "../ai-stack/plan-text";
 import { collectHermesUsage } from "../usage/collector";
 import { touch } from "../connectors/store";
 import { NO_EM_DASH_RULE, withoutEmDashes } from "../../shared/plain-text";
@@ -178,7 +179,32 @@ function readReplyText(payload: unknown): string {
     throw new HermesError("Hermes returned an empty response.", "failed");
   }
 
+  const providerFailure = readProviderFailure(content);
+  if (providerFailure) throw new HermesError(providerFailure, "failed");
+
   return content;
+}
+
+/**
+ * Hermes answers 200 with a chat message when its model provider fails
+ * ("OpenRouter didn't answer after 3 attempts ... Provider said: HTTP 404 ...").
+ * Read as a reply, that notice reached parsers and became "not with an email
+ * AgentOS could read". Both markers must appear, so ordinary replies pass.
+ */
+function readProviderFailure(content: string): string | undefined {
+  // Out of credits is its own notice, and it starts the reply. Read as a
+  // worker review it became "No verdict" on work that was never reviewed.
+  if (/^\s*Billing or credits exhausted: HTTP 402\b/i.test(content)) {
+    const model = /exhausted for ([\w./:-]*\w)/i.exec(content)?.[1];
+    const link = /https:\/\/[^\s]+\/credits\b/i.exec(content)?.[0];
+    return `Hermes could not answer: its AI provider's credits are exhausted${model ? ` for ${model}` : ""}. Add credits${link ? ` at ${link}` : ""}, then try again.`;
+  }
+
+  if (!/didn't answer after \d+ attempts/i.test(content)) return undefined;
+  const said = /^Provider said:\s*(.+)$/im.exec(content);
+  if (!said) return undefined;
+  const detail = said[1].trim().slice(0, 300).replace(/[.!?]?$/, ".");
+  return `Hermes' AI model did not answer. ${detail} Change the model in Hermes (hermes model) and try again.`;
 }
 
 /**
@@ -241,6 +267,19 @@ export async function sendToHermes(
   call: HermesCallContext = { operation: "other" },
 ): Promise<string> {
   const startedAt = Date.now();
+
+  // Plans-only: Hermes bills per use through its model provider, so its text
+  // tasks are answered by a plan the owner already pays for. Hermes is not
+  // contacted at all.
+  if (isPlansOnly()) {
+    try {
+      const prompt = call.system ? `${call.system}\n\n${NO_EM_DASH_RULE}\n\n${message}` : `${NO_EM_DASH_RULE}\n\n${message}`;
+      return withoutEmDashes(await answerOnPlan(prompt, { timeoutMs: call.timeoutMs, signal: call.signal }));
+    } catch (error) {
+      if (error instanceof PlanTextError) throw new HermesError(error.message, error.reason);
+      throw error;
+    }
+  }
 
   const response = await hermesFetch("/chat/completions", {
     method: "POST",

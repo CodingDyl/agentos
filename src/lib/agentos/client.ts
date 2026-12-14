@@ -592,6 +592,11 @@ export function setAiEnabled(input: { id: string; enabled: boolean }): Promise<u
   });
 }
 
+/** Plans-only mode: only the owner's subscriptions and local models may be used. */
+export function setPlansOnly(plansOnly: boolean): Promise<unknown> {
+  return workerRequest("/api/ai-stack/plans-only", { method: "PUT", ...asJson({ plansOnly }) });
+}
+
 /** Chooses the model an AI runs. An empty model clears it back to the tool's own default. */
 export function setAiModel(input: { id: string; model: string }): Promise<unknown> {
   return workerRequest(`/api/ai-stack/${encodeURIComponent(input.id)}`, {

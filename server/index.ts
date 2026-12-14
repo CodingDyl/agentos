@@ -372,10 +372,10 @@ import {
 } from "./mail/compose";
 import { MailPolishError, polishEmail } from "./mail/polish";
 import { MimeError } from "./outreach/mime";
-import { setAiEnabled, setAiModel } from "./ai-stack/settings";
+import { setAiEnabled, setAiModel, setPlansOnly } from "./ai-stack/settings";
 import { normaliseWorkerModel } from "./ai-stack/model-names";
 import { hasConfigurableModel, isToggleable, readAiStack } from "./ai-stack/stack";
-import { SetAiEnabledRequestSchema } from "../shared/ai-stack-types";
+import { SetAiEnabledRequestSchema, SetPlansOnlyRequestSchema } from "../shared/ai-stack-types";
 import { MODEL_ROUTE_TASK_TYPES, ModelRoutingTableSchema, type ModelRoutingTable } from "../shared/model-routing-types";
 import { modelRoutingTable, setModelRouting } from "./model-routing/settings";
 import { SPOKEN_STYLE } from "../shared/voice-types";
@@ -1075,6 +1075,28 @@ app.get("/api/ai-stack", async (_request, response) => {
   } catch (error) {
     console.error("[agentos] ai stack read failed:", error);
     response.status(500).json({ error: "Unable to read the AI stack" });
+  }
+});
+
+/**
+ * Plans-only mode: only the owner's subscriptions and local models may be
+ * used. Every AI that bills per use is switched off while it is on.
+ * Registered before `/api/ai-stack/:id` so it is never read as an AI's id.
+ */
+app.put("/api/ai-stack/plans-only", (request, response) => {
+  const parsed = SetPlansOnlyRequestSchema.safeParse(request.body ?? {});
+
+  if (!parsed.success) {
+    response.status(400).json({ error: "Say whether plans-only mode should be on." });
+    return;
+  }
+
+  try {
+    setPlansOnly(parsed.data.plansOnly);
+    response.json({ plansOnly: parsed.data.plansOnly });
+  } catch (error) {
+    console.error("[agentos] plans-only switch failed:", error);
+    response.status(500).json({ error: "Unable to save that switch" });
   }
 });
 
