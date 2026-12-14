@@ -1665,7 +1665,8 @@ export function useReviseWorkerJob() {
   const refresh = useJobRefresh();
 
   return useMutation({
-    mutationFn: (id: string) => reviseWorkerJob(id),
+    mutationFn: (input: string | { id: string; note?: string }) =>
+      typeof input === "string" ? reviseWorkerJob(input) : reviseWorkerJob(input.id, input.note),
     // Settled, not just success: a refused action (the job moved on) must show where it is now.
     onSettled: refresh,
     networkMode: "always",

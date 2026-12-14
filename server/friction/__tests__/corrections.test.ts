@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { SetRegressionRequestSchema, type FrictionItem } from "../../../shared/friction-types";
 import type { WorkerJob } from "../../../shared/worker-types";
+import { getAgentRecord, resetAgentsCache } from "../../agents/store";
 import { captureJobCorrection, reconcileRegressions, recordJobCorrection } from "../corrections";
 import { frictionFile, readFriction, reportFriction, setRegression, startRegressionTracking, updateFrictionStatus } from "../store";
 
@@ -105,6 +106,56 @@ describe("corrections", () => {
     const [saved] = await readFriction();
     assert.equal(saved.source?.type, "visual-revision");
     assert.equal(saved.expected, undefined);
+  });
+
+  describe("proposing a lesson to the owning specialist", () => {
+    const lessons = () => getAgentRecord("site-audit")!.lessons;
+    const silence = async (run: () => Promise<void>) => {
+      const original = console.error;
+      console.error = () => undefined;
+      try {
+        await run();
+      } finally {
+        console.error = original;
+      }
+    };
+
+    beforeEach(() => resetAgentsCache());
+    afterEach(() => resetAgentsCache());
+
+    it("a rejection with a reason leaves one proposed lesson, however many times it is captured", async () => {
+      const owned = job({ agentId: "site-audit" });
+      await captureJobCorrection(owned, "job-rejected", "Never report a score without the page it came from");
+      await captureJobCorrection(owned, "job-rejected", "Never report a score without the page it came from");
+      assert.equal(lessons().length, 1);
+      assert.equal(lessons()[0].status, "proposed");
+      assert.equal(lessons()[0].sourceJobId, owned.id);
+      assert.equal(lessons()[0].sourceType, "job-rejected");
+      assert.equal((await readFriction()).length, 1);
+    });
+
+    it("no note, a short note, or a note that is not text proposes nothing", async () => {
+      const owned = job({ agentId: "site-audit" });
+      await captureJobCorrection(owned, "job-rejected");
+      await captureJobCorrection(owned, "job-rejected", "too short");
+      await captureJobCorrection(owned, "job-revision", "          ");
+      await captureJobCorrection(owned, "job-revision", { not: "text" });
+      assert.equal(lessons().length, 0);
+    });
+
+    it("a job with no specialist proposes nothing and still records the friction item", async () => {
+      await captureJobCorrection(job(), "job-rejected", "Never report a score without the page it came from");
+      assert.equal((await readFriction()).length, 1);
+      assert.equal(lessons().length, 0);
+    });
+
+    it("a failure while proposing never fails the decision", async () => {
+      await silence(async () => {
+        // An agent id that does not exist files nothing; a job id that is unusable must not throw either.
+        await assert.doesNotReject(captureJobCorrection(job({ agentId: "no-such-agent" }), "job-rejected", "Never report a score without the page"));
+      });
+      assert.equal((await readFriction()).length, 1);
+    });
   });
 
   describe("reconcileRegressions", () => {

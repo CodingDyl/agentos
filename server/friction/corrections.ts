@@ -1,5 +1,6 @@
 import { isSafeTestPath, type FrictionItem } from "../../shared/friction-types";
 import type { WorkerJob } from "../../shared/worker-types";
+import { proposeAgentLesson } from "../agents/store";
 import { recordCorrectionOnce } from "./store";
 
 /**
@@ -10,6 +11,11 @@ import { recordCorrectionOnce } from "./store";
  * Only the owner's own decisions record one (reject, send back for changes,
  * send visual findings back). The automatic review loop's send-backs are not
  * the owner correcting anything.
+ *
+ * When the owner also gave a reason (10+ characters) and the job belonged to a
+ * specialist, it is filed as a proposed lesson on that specialist. It is not
+ * loaded into jobs until the owner approves it, and a failure to file it never
+ * fails the decision or the friction record.
  */
 
 type CorrectionSourceType = "job-rejected" | "job-revision" | "visual-revision";
@@ -58,10 +64,20 @@ export async function recordJobCorrection(
  */
 export async function captureJobCorrection(job: WorkerJob | undefined, type: CorrectionSourceType, note?: unknown): Promise<void> {
   if (!job) return;
+  const text = typeof note === "string" ? note : undefined;
   try {
-    await recordJobCorrection(job, type, typeof note === "string" ? note : undefined);
+    await recordJobCorrection(job, type, text);
   } catch (error) {
     console.error("[friction] could not record a correction:", error);
+  }
+
+  const lesson = text?.trim();
+  if (job.agentId && lesson && lesson.length >= 10) {
+    try {
+      proposeAgentLesson(job.agentId, { text: lesson, sourceJobId: job.id, sourceType: type });
+    } catch (error) {
+      console.error("[agents] could not propose a lesson:", error);
+    }
   }
 }
 

@@ -2890,14 +2890,15 @@ app.post("/api/worker-jobs/:id/visual-revision", async (request, response) => {
 /** Sends the review's findings back to the worker, in the same worktree. */
 app.post("/api/worker-jobs/:id/revise", async (request, response) => {
   try {
-    const result = await requestRevision(request.params.id);
+    const note = typeof request.body?.note === "string" ? request.body.note : undefined;
+    const result = await requestRevision(request.params.id, note);
 
     if (!result.ok) {
       response.status(409).json({ error: result.error });
       return;
     }
 
-    await captureJobCorrection(result.job, "job-revision");
+    await captureJobCorrection(result.job, "job-revision", note);
     response.json({ job: result.job });
   } catch (error) {
     console.error("[agentos] revision request failed:", error);

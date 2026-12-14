@@ -1547,10 +1547,12 @@ export function requestWorkerVisualRevision(
 }
 
 /** Sends the review's findings back to the worker, in the same worktree. */
-export function reviseWorkerJob(id: string): Promise<{ job: WorkerJob }> {
+export function reviseWorkerJob(id: string, note?: string): Promise<{ job: WorkerJob }> {
   return workerRequest(
     `/api/worker-jobs/${encodeURIComponent(id)}/revise`,
-    { method: "POST" },
+    note
+      ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }
+      : { method: "POST" },
     (value) => WorkerJobResponseSchema.safeParse(value),
   );
 }
