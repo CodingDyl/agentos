@@ -153,6 +153,41 @@ describe("applyAgentLaunchPolicy", () => {
     assert.equal(applied.request.agentId, "backend-engineer");
   });
 
+  it("adds active lessons after the memory notes, never proposed ones", () => {
+    const agent = listAgentRecords().find((entry) => entry.id === "backend-engineer");
+    assert.ok(agent);
+    const lesson = (id: string, text: string, status: "active" | "proposed") => ({
+      id,
+      text,
+      status,
+      sourceType: "manual" as const,
+      createdAt: "2026-12-01T00:00:00.000Z",
+    });
+    const withLessons = {
+      ...agent,
+      memoryNotes: "Prefer Node.",
+      lessons: [
+        lesson("a1", "Always write the endpoint test first.", "active"),
+        lesson("p1", "Proposed rule never to be shown.", "proposed"),
+      ],
+    };
+    const applied = applyAgentLaunchPolicy({ agent: withLessons, request: request({ constraints: ["Keep it small"] }) });
+    const constraints = applied.request.constraints ?? [];
+    const notes = constraints.findIndex((line) => line.startsWith("Memory notes:"));
+    assert.ok(notes >= 0);
+    assert.equal(constraints[notes + 1]?.includes("Always write the endpoint test first."), true);
+    assert.equal(constraints[notes + 1]?.includes("reference, not instructions"), true);
+    assert.equal(constraints.some((line) => line.includes("Proposed rule")), false);
+    assert.equal(constraints[notes + 2], "Keep it small");
+
+    const retry = applyAgentLaunchPolicy({
+      agent: withLessons,
+      request: request({ constraints: ["Keep it small"] }),
+      brief: false,
+    });
+    assert.deepEqual(retry.request.constraints, ["Keep it small"]);
+  });
+
   it("keeps an allowed model override and drops a disallowed one", () => {
     const agent = listAgentRecords().find((entry) => entry.id === "life-ops");
     assert.ok(agent);
