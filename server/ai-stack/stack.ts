@@ -11,7 +11,7 @@ import { ollamaWorker } from "../workers/providers/ollama-worker";
 import { envKeySet, findApp, findConfig, findOnPath, serverAnswers } from "./detect";
 import { readClaudeCodeUsage, readCodexUsage } from "./local-usage";
 import { modelRoutingTable } from "../model-routing/settings";
-import { aiModel, isAiEnabled, OPT_IN, switchedOffReason } from "./settings";
+import { aiModel, isAiEnabled, isPlansOnly, OPT_IN, PLAN_AIS, PLANS_ONLY_REASON, switchedOffReason } from "./settings";
 
 interface Health {
   available: boolean;
@@ -334,7 +334,10 @@ export async function readAiStack(now = new Date()): Promise<AiStack> {
       if (!integrated && evidence.length === 0) return undefined;
 
       const enabled = integrated ? isAiEnabled(entry.id) : false;
-      const { status, reason } = deriveStatus({ integrated, enabled, name: entry.name, health });
+      const blocked = integrated && isPlansOnly() && !PLAN_AIS.has(entry.id);
+      const { status, reason } = blocked
+        ? { status: "off" as const, reason: PLANS_ONLY_REASON }
+        : deriveStatus({ integrated, enabled, name: entry.name, health });
 
       return {
         id: entry.id,
@@ -357,6 +360,7 @@ export async function readAiStack(now = new Date()): Promise<AiStack> {
         modelPlaceholder: entry.modelPlaceholder,
         connectHint: integrated ? undefined : entry.connectHint,
         facts: facts && facts.length > 0 ? facts : undefined,
+        blockedByPlansOnly: blocked || undefined,
       };
     }),
   );
@@ -366,5 +370,6 @@ export async function readAiStack(now = new Date()): Promise<AiStack> {
     windowLabel: since.toLocaleString("en-US", { month: "long", year: "numeric" }),
     entries: entries.filter((entry): entry is AiStackEntry => entry !== undefined),
     modelRouting: modelRoutingTable(),
+    plansOnly: isPlansOnly(),
   };
 }

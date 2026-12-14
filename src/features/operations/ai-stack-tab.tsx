@@ -3,7 +3,7 @@ import type { AiStackEntry, AiStatus } from "@shared/ai-stack-types";
 import type { OperationsData } from "@shared/usage-types";
 import type { ModelRouteEffort, ModelRouteTaskType, ModelRoutingTable } from "@shared/model-routing-types";
 import { MODEL_ROUTE_TASK_LABEL, MODEL_ROUTE_TASK_TYPES } from "@shared/model-routing-types";
-import { useAiStack, useSaveModelRouting, useSetAiEnabled, useSetAiModel } from "@/lib/agentos/queries";
+import { useAiStack, useSaveModelRouting, useSetAiEnabled, useSetAiModel, useSetPlansOnly } from "@/lib/agentos/queries";
 import { cn } from "@/lib/utils";
 import { EVIDENCE_LABELS, monthlyPrice, STATUS_LABELS, subscriptionsFor, summarise } from "./ai-stack-model";
 import { Figure } from "./figures";
@@ -60,6 +60,7 @@ export function AiStackTab({ data }: { data: OperationsData }) {
   const toggle = useSetAiEnabled();
   const setModel = useSetAiModel();
   const saveRouting = useSaveModelRouting();
+  const plansOnly = useSetPlansOnly();
 
   if (stack.isPending) {
     return <PageLoader variant="compact" />;
@@ -95,11 +96,28 @@ export function AiStackTab({ data }: { data: OperationsData }) {
         />
       </div>
 
-      {toggle.error || setModel.error || saveRouting.error ? (
+      {toggle.error || setModel.error || saveRouting.error || plansOnly.error ? (
         <p role="alert" className="-mt-6 text-[13px] leading-5 text-paper-moss">
-          {(toggle.error ?? setModel.error ?? saveRouting.error)?.message}
+          {(toggle.error ?? setModel.error ?? saveRouting.error ?? plansOnly.error)?.message}
         </p>
       ) : null}
+
+      <PaperCard className="flex items-start justify-between gap-6">
+        <div className="min-w-0">
+          <h2 className="text-[16px] font-semibold tracking-[-0.01em]">Only use my plans and local models</h2>
+          <p className="mt-1 max-w-[68ch] text-[14px] leading-6 text-paper-char">
+            {stack.data.plansOnly
+              ? "On. Only Claude Code, Codex, Grok Bot and Ollama run. Reviews and drafts that Hermes wrote go to Claude Code, then Codex. Everything that bills per use is off."
+              : "Off. AgentOS may also use AIs that bill per use, such as Hermes through its model provider, Jev and live voice."}
+          </p>
+        </div>
+        <PaperSwitch
+          checked={stack.data.plansOnly === true}
+          disabled={plansOnly.isPending}
+          label={stack.data.plansOnly ? "Allow AIs that bill per use" : "Only use my plans and local models"}
+          onChange={(on) => plansOnly.mutate(on)}
+        />
+      </PaperCard>
 
       {stack.data.modelRouting ? (
         <ModelRoutingPanel
@@ -182,7 +200,7 @@ function AiCard({
           </p>
         </div>
 
-        {entry.toggleable && onToggle ? (
+        {entry.toggleable && onToggle && !entry.blockedByPlansOnly ? (
           <PaperSwitch checked={entry.enabled} disabled={switching} label={`${entry.enabled ? "Switch off" : "Switch on"} ${entry.name}`} onChange={onToggle} />
         ) : null}
       </header>

@@ -33,6 +33,8 @@ interface Settings {
   grokBotWorkspace?: string;
   /** Usage-saving model table. Absent until the operator edits it. */
   modelRouting?: ModelRoutingTable;
+  /** Only the owner's plans and local models may be used. Off until switched on. */
+  plansOnly?: boolean;
 }
 
 let settings: Settings | undefined;
@@ -69,6 +71,7 @@ function load(): Settings {
       grokBotWorkspace:
         typeof parsed.grokBotWorkspace === "string" && parsed.grokBotWorkspace.trim() ? parsed.grokBotWorkspace : undefined,
       modelRouting: parsed.modelRouting ? mergeModelRouting(parsed.modelRouting) : undefined,
+      plansOnly: parsed.plansOnly === true,
     };
   } catch {
     settings = { disabled: new Set(), enabled: new Set(), models: {} };
@@ -94,6 +97,7 @@ function save(next: Settings): void {
         ollama: next.ollama,
         grokBotWorkspace: next.grokBotWorkspace,
         modelRouting: next.modelRouting,
+        plansOnly: next.plansOnly || undefined,
       },
       null,
       2,
@@ -105,8 +109,26 @@ function save(next: Settings): void {
   settings = next;
 }
 
+/**
+ * What plans-only mode still allows: the subscriptions the owner pays a flat
+ * price for, and models on this machine. Everything else bills per use.
+ */
+export const PLAN_AIS = new Set(["claude-code", "codex", "grok-bot", "ollama"]);
+
+export function isPlansOnly(): boolean {
+  return load().plansOnly === true;
+}
+
+export function setPlansOnly(on: boolean): void {
+  save({ ...load(), plansOnly: on });
+}
+
+export const PLANS_ONLY_REASON =
+  "AgentOS is set to use only your plans and local models (Operations → AI Stack), and this one bills per use.";
+
 export function isAiEnabled(id: string): boolean {
   const current = load();
+  if (current.plansOnly && !PLAN_AIS.has(id)) return false;
   return OPT_IN.has(id) ? current.enabled.has(id) : !current.disabled.has(id);
 }
 
