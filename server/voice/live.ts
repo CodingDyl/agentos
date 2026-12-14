@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { LiveSession } from "../../shared/voice-types";
 import { VoiceError } from "./fish";
+import { isPlansOnly, PLANS_ONLY_REASON } from "../ai-stack/settings";
 
 /**
  * The only place the OpenAI key is used for a GPT-Live call. The browser sends
@@ -99,6 +100,9 @@ async function readErrorDetail(response: Response, key: string): Promise<string>
 
 /** Trades the browser's WebRTC offer for OpenAI's answer. `send` is injected in tests. */
 export async function createLiveSession(offerSdp: string, send: typeof fetch = fetch): Promise<LiveSession> {
+  // The live call bills the OpenAI API per use; it is not part of a ChatGPT plan.
+  if (isPlansOnly()) throw new VoiceError(`Live voice is off. ${PLANS_ONLY_REASON}`, "not-configured");
+
   const key = apiKey();
   if (!key) {
     throw new VoiceError("OPENAI_API_KEY is not set in .env.", "not-configured");

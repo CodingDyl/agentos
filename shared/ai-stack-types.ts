@@ -89,6 +89,8 @@ export const AiStackEntrySchema = z.object({
   connectHint: z.string().optional(),
   /** Anything else worth knowing, e.g. how many MCP servers Claude Desktop has. */
   facts: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+  /** Off because plans-only mode is on and this AI bills per use; its own switch cannot bring it back. */
+  blockedByPlansOnly: z.boolean().optional(),
 });
 
 export const AiStackSchema = z.object({
@@ -98,7 +100,11 @@ export const AiStackSchema = z.object({
   entries: z.array(AiStackEntrySchema),
   /** Usage-saving model table. Always present so Settings can edit it. */
   modelRouting: ModelRoutingTableSchema,
+  /** Only the owner's plans and local models may be used. */
+  plansOnly: z.boolean().optional(),
 });
+
+export const SetPlansOnlyRequestSchema = z.object({ plansOnly: z.boolean() });
 
 /** A switch, a model, or both. An empty model clears it back to the tool's default. */
 export const SetAiEnabledRequestSchema = z

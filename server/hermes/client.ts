@@ -1,6 +1,7 @@
 import type { AgentFailureReason, AgentStatus } from "../../shared/agentos-types";
 import type { UsageContext, UsageOperation } from "../../shared/usage-types";
-import { isAiEnabled, switchedOffReason } from "../ai-stack/settings";
+import { isPlansOnly, isAiEnabled, switchedOffReason } from "../ai-stack/settings";
+import { answerOnPlan, PlanTextError } from "../ai-stack/plan-text";
 import { collectHermesUsage } from "../usage/collector";
 import { touch } from "../connectors/store";
 import { NO_EM_DASH_RULE, withoutEmDashes } from "../../shared/plain-text";
@@ -266,6 +267,19 @@ export async function sendToHermes(
   call: HermesCallContext = { operation: "other" },
 ): Promise<string> {
   const startedAt = Date.now();
+
+  // Plans-only: Hermes bills per use through its model provider, so its text
+  // tasks are answered by a plan the owner already pays for. Hermes is not
+  // contacted at all.
+  if (isPlansOnly()) {
+    try {
+      const prompt = call.system ? `${call.system}\n\n${NO_EM_DASH_RULE}\n\n${message}` : `${NO_EM_DASH_RULE}\n\n${message}`;
+      return withoutEmDashes(await answerOnPlan(prompt, { timeoutMs: call.timeoutMs, signal: call.signal }));
+    } catch (error) {
+      if (error instanceof PlanTextError) throw new HermesError(error.message, error.reason);
+      throw error;
+    }
+  }
 
   const response = await hermesFetch("/chat/completions", {
     method: "POST",
