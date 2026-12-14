@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { SetRegressionRequestSchema, type FrictionItem } from "../../../shared/friction-types";
 import type { WorkerJob } from "../../../shared/worker-types";
-import { getAgentRecord, resetAgentsCache } from "../../agents/store";
+import { getAgentRecord, proposeAgentLesson, resetAgentsCache, updateAgentLesson } from "../../agents/store";
 import { captureJobCorrection, reconcileRegressions, recordJobCorrection } from "../corrections";
 import { frictionFile, readFriction, reportFriction, setRegression, startRegressionTracking, updateFrictionStatus } from "../store";
 
@@ -110,15 +110,6 @@ describe("corrections", () => {
 
   describe("proposing a lesson to the owning specialist", () => {
     const lessons = () => getAgentRecord("site-audit")!.lessons;
-    const silence = async (run: () => Promise<void>) => {
-      const original = console.error;
-      console.error = () => undefined;
-      try {
-        await run();
-      } finally {
-        console.error = original;
-      }
-    };
 
     beforeEach(() => resetAgentsCache());
     afterEach(() => resetAgentsCache());
@@ -150,11 +141,22 @@ describe("corrections", () => {
     });
 
     it("a failure while proposing never fails the decision", async () => {
-      await silence(async () => {
-        // An agent id that does not exist files nothing; a job id that is unusable must not throw either.
-        await assert.doesNotReject(captureJobCorrection(job({ agentId: "no-such-agent" }), "job-rejected", "Never report a score without the page"));
-      });
+      // Fill the specialist with 60 active lessons: the store then refuses a new one with a real error.
+      for (let i = 0; i < 60; i += 1) {
+        const filled = proposeAgentLesson("site-audit", { text: `Active lesson ${i} with enough words.`, sourceType: "manual" });
+        updateAgentLesson("site-audit", filled!.id, { status: "active" });
+      }
+      const logged: unknown[][] = [];
+      const original = console.error;
+      console.error = (...args: unknown[]) => void logged.push(args);
+      try {
+        await assert.doesNotReject(captureJobCorrection(job({ agentId: "site-audit" }), "job-rejected", "Never report a score without the page"));
+      } finally {
+        console.error = original;
+      }
       assert.equal((await readFriction()).length, 1);
+      assert.equal(logged.some((args) => args[0] === "[agents] could not propose a lesson:"), true);
+      assert.equal(lessons().length, 60);
     });
   });
 

@@ -74,7 +74,7 @@ export async function captureJobCorrection(job: WorkerJob | undefined, type: Cor
   const lesson = text?.trim();
   if (job.agentId && lesson && lesson.length >= 10) {
     try {
-      proposeAgentLesson(job.agentId, { text: lesson, sourceJobId: job.id, sourceType: type });
+      await proposeAgentLesson(job.agentId, { text: lesson, sourceJobId: job.id, sourceType: type });
     } catch (error) {
       console.error("[agents] could not propose a lesson:", error);
     }
