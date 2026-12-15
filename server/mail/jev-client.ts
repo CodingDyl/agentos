@@ -1,7 +1,8 @@
 import type { AgentFailureReason } from "../../shared/agentos-types";
 import type { MailBucket, MailCategory } from "../../shared/mail-types";
 import { getProjects } from "../agentos/projects";
-import { isAiEnabled, switchedOffReason } from "../ai-stack/settings";
+import { judgeOnPlan } from "../ai-stack/plan-judge";
+import { isAiEnabled, isPlansOnly, switchedOffReason } from "../ai-stack/settings";
 
 const JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 export const JEV_MODEL = "jev-latest";
@@ -62,7 +63,7 @@ interface JevNoulAnswer {
 }
 export type JevAnswer = JevChoiceAnswer | JevScoreAnswer | JevNoulAnswer;
 
-interface JevResponseBody {
+export interface JevResponseBody {
   model: string;
   answers: Record<string, JevAnswer>;
 }
@@ -71,6 +72,16 @@ export async function sendToJev(body: JevRequestBody): Promise<JevResponseBody> 
   // Gated here, at the call, rather than in `isJevConfigured`: Mail treats an
   // unconfigured Jev as "Mail is not set up" and hides the inbox. Switching
   // classification off should stop classification, not the inbox.
+  // Plans-only: Jev bills per use, so the same questions go to a local model
+  // or a plan. Jev is not contacted and needs no key.
+  if (isPlansOnly()) {
+    try {
+      return await judgeOnPlan(body);
+    } catch (error) {
+      throw new JevError(error instanceof Error ? error.message : "The questions could not be answered.", "failed");
+    }
+  }
+
   if (!isAiEnabled("jev")) {
     throw new JevError(switchedOffReason("Jev"), "not-configured");
   }
