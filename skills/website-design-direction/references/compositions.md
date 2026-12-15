@@ -85,6 +85,6 @@ The floor for all of them: content is visible with JavaScript off, and the page 
 - **Masked line reveal (`masked-line-reveal`):** The headline rises line by line from behind a mask, once, with GSAP SplitText. Slow and exact, under 1.2 seconds.
 - **Aperture open (`aperture-open`):** The main image opens with an animated clip-path while settling from a slight scale. One gesture, then stillness.
 - **Pointer depth (`pointer-parallax`):** Two or three layers shift a few pixels with the pointer, so the composition has physical depth. Barely noticeable until you look for it.
-- **Scroll scrub (`scroll-scrub`):** The hero is pinned with ScrollTrigger, and scrolling transforms the composition into the next section, such as an image shrinking into place. Never hijack the scroll speed.
+- **Scroll scrub (`scroll-scrub`):** The hero is pinned with ScrollTrigger, and a short scroll transforms the composition itself, such as an image shrinking into place, and the page ends there. Never hijack the scroll speed.
 - **Living weight (`weight-shift`):** A variable font's weight or width responds to the pointer or to scroll. If the face has no such axis, animate letter-spacing or the size of one word instead.
 - **Almost still (`still-with-grain`):** Nearly nothing moves: one small detail, such as a slow grain or a drifting line. Hover and focus states carry the craft.

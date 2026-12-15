@@ -3,7 +3,7 @@ import { WorkerIdSchema } from "./worker-ids";
 
 /**
  * A client website rebuild: from the prospect's current site to a Vercel
- * preview, in seven stages, with a person approving the deliverable at three
+ * preview, in eight stages, with a person approving the deliverable at four
  * checkpoints.
  *
  * Approval is always of one specific revision. A newer revision of an
@@ -13,14 +13,15 @@ import { WorkerIdSchema } from "./worker-ids";
 
 export const REBUILD_SKILL_ID = "agentos-website-to-preview";
 
-export const RebuildStageIdSchema = z.enum(["workspace", "capture", "research", "hero", "build", "functions", "preview"]);
+export const RebuildStageIdSchema = z.enum(["workspace", "capture", "research", "storyboard", "hero", "build", "functions", "preview"]);
 export type RebuildStageId = z.infer<typeof RebuildStageIdSchema>;
 
 export const REBUILD_STAGES: readonly { id: RebuildStageId; title: string; detail: string; gate: boolean }[] = [
   { id: "workspace", title: "Workspace", detail: "Create or reuse the client's workspace and start tracking.", gate: false },
   { id: "capture", title: "Website capture", detail: "Read the current site's pages, content, navigation, CTAs and forms.", gate: false },
   { id: "research", title: "Research and Hermes", detail: "Five competitors, five improvements, and a Hermes analysis of the current site.", gate: false },
-  { id: "hero", title: "Hero concepts", detail: "Three design systems in three assigned art directions, each with a desktop and mobile hero, scored by a design critique.", gate: true },
+  { id: "storyboard", title: "Storyboards", detail: "Three low-fidelity storyboards of the whole site, one per direction. Pick one before any hero is designed.", gate: true },
+  { id: "hero", title: "Hero concepts", detail: "Three unique heroes, and only the hero, so you can judge font, style and imagery before any page is built.", gate: true },
   { id: "build", title: "Copy and structure", detail: "The chosen design, sitemap, page copy, navigation and responsive layouts.", gate: true },
   { id: "functions", title: "Functional components", detail: "Every selected feature built and working, on sample data in demo mode until its accounts are connected, with every journey tested.", gate: true },
   { id: "preview", title: "Vercel preview", detail: "Deploy the approved revision and check a signed-out visitor can use it.", gate: false },
@@ -33,7 +34,7 @@ export const GATED_STAGES: ReadonlySet<RebuildStageId> = new Set(REBUILD_STAGES.
 export const RebuildStageStatusSchema = z.enum(["not_started", "in_progress", "awaiting_approval", "blocked", "complete"]);
 export type RebuildStageStatus = z.infer<typeof RebuildStageStatusSchema>;
 
-export const RebuildFunctionSchema = z.enum(["contact_form", "blog", "booking", "newsletter", "ecommerce"]);
+export const RebuildFunctionSchema = z.enum(["contact_form", "blog", "booking", "newsletter", "ecommerce", "crm", "quotes"]);
 export type RebuildFunction = z.infer<typeof RebuildFunctionSchema>;
 export const REBUILD_FUNCTION_LABEL: Record<RebuildFunction, string> = {
   contact_form: "Contact form",
@@ -41,7 +42,24 @@ export const REBUILD_FUNCTION_LABEL: Record<RebuildFunction, string> = {
   booking: "Bookings",
   newsletter: "Newsletter sign-up",
   ecommerce: "Online shop",
+  crm: "CRM",
+  quotes: "Quotes",
 };
+
+/** What is being built: a plain website, a website with an admin portal (CRM, quotes, bookings), or full software from a written brief. */
+export const BuildModeSchema = z.enum(["website", "website_crm", "software"]);
+export type BuildMode = z.infer<typeof BuildModeSchema>;
+export const BUILD_MODE_LABEL: Record<BuildMode, string> = {
+  website: "Website",
+  website_crm: "Website with CRM, quotes or bookings",
+  software: "Full software",
+};
+
+/** The three storyboard options' ids. */
+export const STORYBOARD_IDS = ["board-a", "board-b", "board-c"] as const;
+export type StoryboardId = (typeof STORYBOARD_IDS)[number];
+/** The visitor journey each storyboard takes, fixed so the three always differ. */
+export const STORYBOARD_NAME: Record<StoryboardId, string> = { "board-a": "Shortest path", "board-b": "Proof first", "board-c": "Guided" };
 
 /**
  * Which worker does each stage's work, first choice first. Several workers
@@ -74,7 +92,7 @@ export const HERO_CONCEPTS = HERO_CONCEPT_IDS;
 
 const Text = (max: number) => z.string().trim().min(1).max(max);
 
-export const RebuildStartSchema = z
+export const RebuildStartObjectSchema = z
   .object({
     prospectId: z.string().min(1).max(200),
     company: Text(120),
@@ -83,12 +101,30 @@ export const RebuildStartSchema = z
     targetMarket: Text(200),
     location: Text(120),
     conversionGoal: Text(200),
-    requiredFunctions: z.array(RebuildFunctionSchema).max(5).default([]),
+    requiredFunctions: z.array(RebuildFunctionSchema).max(7).default([]),
+    buildMode: BuildModeSchema.default("website"),
+    /** What the software should do, in the owner's words. Required for `software`. */
+    softwareBrief: z.string().trim().max(8000).optional(),
+    /** Taste Vault asset ids the workers should see. Attached to the workspace when it is made. */
+    referenceAssetIds: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
     /** Vault- or repo-relative path to the DESIGN.md whose structure the concepts follow. */
     designTemplate: z.string().trim().min(1).max(300).default("DESIGN.md"),
     workerPlan: RebuildWorkerPlanSchema.optional(),
   })
   .strict();
+
+/** Software is built from the owner's own words, so it needs a brief. Applied after any `.omit`/`.extend` of the object schema. */
+export const softwareHasBrief = (input: { buildMode: BuildMode; softwareBrief?: string }): boolean => input.buildMode !== "software" || Boolean(input.softwareBrief?.trim());
+export const SOFTWARE_BRIEF_ERROR = { message: "Describe the software you want built.", path: ["softwareBrief"] };
+
+export const RebuildStartSchema = RebuildStartObjectSchema.refine(softwareHasBrief, SOFTWARE_BRIEF_ERROR);
+
+/** Changes what an existing run builds. `startStoryboards` adds the storyboard stage to a run that began without one. */
+export const RebuildPlanInputSchema = RebuildStartObjectSchema.pick({ buildMode: true, softwareBrief: true, requiredFunctions: true, referenceAssetIds: true })
+  .extend({ startStoryboards: z.boolean().default(false) })
+  .strict()
+  .refine(softwareHasBrief, SOFTWARE_BRIEF_ERROR);
+export type RebuildPlanInput = z.input<typeof RebuildPlanInputSchema>;
 export type RebuildStartInput = z.input<typeof RebuildStartSchema>;
 
 export const RebuildArtifactSchema = z.object({
@@ -161,7 +197,7 @@ export const RebuildDecisionSchema = z.object({
   revision: z.number().int().positive(),
   decision: z.enum(["approved", "changes_requested"]),
   note: z.string().optional(),
-  /** For the hero checkpoint: the concept chosen. */
+  /** For the hero checkpoint: the concept chosen. For the storyboard checkpoint: the storyboard chosen. */
   choice: z.string().optional(),
   /** For the hero checkpoint: what the person wrote on each concept, keyed by concept id. */
   conceptNotes: z.record(z.string(), z.string()).optional(),
@@ -320,6 +356,9 @@ export const RebuildRunSchema = z.object({
   location: z.string(),
   conversionGoal: z.string(),
   requiredFunctions: z.array(RebuildFunctionSchema),
+  buildMode: BuildModeSchema.default("website"),
+  softwareBrief: z.string().optional(),
+  referenceAssetIds: z.array(z.string()).default([]),
   designTemplate: z.string(),
   workerPlan: RebuildWorkerPlanSchema,
   skillId: z.string(),
@@ -333,6 +372,8 @@ export const RebuildRunSchema = z.object({
   /** The motion pass a person chose to publish, and the approved commit it was built on. The preview uses it only while that commit is still the approved one. */
   motionRef: z.string().optional(),
   motionBase: z.string().optional(),
+  /** The storyboard approved before the hero stage. Runs from before storyboards have none. */
+  storyboardChoice: z.string().optional(),
   /** The hero concept approved at checkpoint 1, which the build follows. */
   heroChoice: z.string().optional(),
   /** Higgsfield credits this run may spend on concept imagery. 0 means none is generated. */
@@ -524,6 +565,7 @@ export function currentStage(stages: readonly RebuildStage[]): RebuildStage | un
 /** Stages that hand their work to a worker, and what the worker must be able to do. */
 export const WORKER_STAGES: Partial<Record<RebuildStageId, "research" | "code">> = {
   research: "research",
+  storyboard: "code",
   hero: "code",
   build: "code",
   functions: "code",

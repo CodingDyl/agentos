@@ -338,7 +338,7 @@ function upToFunctions(): Record<RebuildStageId, StageHandler> {
     const shots = context.stage === "build" ? await Promise.all((["desktop", "mobile"] as const).map((viewport) => context.writeImage(`home-${viewport}`, `/ (${viewport})`, path.join(repo, "sitemap.json")))) : [];
     return { summary: `${context.stage} done`, artifactIds: shots, ref: git(repo, "rev-parse", "HEAD") };
   };
-  return { workspace, capture: plain, research: plain, hero: plain, build: code, functions: code, preview: stages.previewStage };
+  return { workspace, capture: plain, research: plain, storyboard: plain, hero: plain, build: code, functions: code, preview: stages.previewStage };
 }
 
 async function runToPreview(api: FakeApi, pushes: { args: readonly string[]; env: Record<string, string> }[], qaPasses = true, onCheck?: (routes: readonly string[]) => void) {
@@ -373,6 +373,8 @@ async function runToPreview(api: FakeApi, pushes: { args: readonly string[]; env
   };
   const { run } = store.createOrReuseRun({ prospectId: `p-${caseNumber}`, company: "Total Electric", websiteUrl: "https://te.example", targetMarket: "Homeowners", location: "Cape Town", conversionGoal: "Book", requiredFunctions: ["contact_form"], designTemplate: "DESIGN.md", skillVersion: "1.2.0" });
   const handlers = upToFunctions();
+  await advance(run.id, handlers, vaultDeps);
+  store.decide(run.id, "storyboard", 1, "approved", undefined, "board-a");
   await advance(run.id, handlers, vaultDeps);
   store.decide(run.id, "hero", 1, "approved", undefined, "concept-a");
   await advance(run.id, handlers, vaultDeps);

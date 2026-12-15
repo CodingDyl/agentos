@@ -8,12 +8,19 @@ import type {
   ProjectTaskSection,
 } from "@shared/agentos-types";
 import { CommandButton, SectionLabel } from "@/components/os";
+import { ImportProjectForm } from "@/features/project-start/import-project-form";
+import { NewProjectForm } from "@/features/project-start/new-project-form";
+import type { CreatedProject } from "@/lib/agentos/project-start";
 import { useCreateProject, usePlanProject } from "@/lib/agentos/queries";
+import { cn } from "@/lib/utils";
 import { toSlug } from "./slug";
 import { useWorkspaceFeedback } from "./use-workspace-feedback";
 
 /**
- * Creating a project — by hand, or from a plan Hermes proposes.
+ * Creating a project. The first question is whether it exists already: a new
+ * one starts from its kind, tech stack and references; an existing one is
+ * imported from its folder. Work that is not a build keeps the two older ways,
+ * one line below.
  *
  * **Manual** is a form and four files from templates. No model is involved:
  * `PROJECT.md`, `STATUS.md`, `TASKS.md`, `DECISIONS.md` and a portfolio entry
@@ -38,7 +45,7 @@ const STATES: readonly ProjectState[] = ["active", "incubating", "paused", "bloc
 const PRIORITIES: readonly ProjectPriority[] = ["high", "medium", "low"];
 const SECTIONS: readonly ProjectTaskSection[] = ["now", "next", "later"];
 
-type Mode = "choose" | "manual" | "brief" | "review";
+type Mode = "choose" | "new" | "existing" | "manual" | "brief" | "review";
 
 interface PlannedTask {
   title: string;
@@ -162,25 +169,28 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
     );
   };
 
-  const title =
-    mode === "choose"
-      ? "Create workspace"
-      : mode === "brief"
-        ? "Plan with Hermes"
-        : mode === "review"
-          ? "Review the plan"
-          : "Create workspace";
+  const open = (path: string) => {
+    onClose();
+    void navigate(path);
+  };
+  const finish = (project: CreatedProject, projectName: string, tab = "") => {
+    feedback.recordEdit([`${projectName} created.`, ...project.warnings].join(" "));
+    open(`/workspaces/${project.slug}${tab}`);
+  };
 
-  const subtitle =
-    mode === "choose"
-      ? "By hand, or from a plan Hermes proposes. Either way, nothing is written until you create it."
-      : mode === "brief"
-        ? "Describe the idea. Hermes proposes a goal, scope, milestones and first tasks. You edit before anything exists."
-        : mode === "review"
-          ? plan?.plannedBy === "hermes"
-            ? "Everything below is editable. Creating writes the files; nothing has been written yet."
-            : "Hermes could not plan this, so the brief is all there is. Fill in the rest."
-          : "Writes four files and one portfolio entry. Nothing is generated.";
+  const reviewing =
+    plan?.plannedBy === "hermes"
+      ? "Everything below is editable. Creating writes the files; nothing has been written yet."
+      : "Hermes could not plan this, so the brief is all there is. Fill in the rest.";
+  const heading: Record<Mode, { title: string; subtitle: string }> = {
+    choose: { title: "Create workspace", subtitle: "Start something new, or bring in a project you already have." },
+    new: { title: "New project", subtitle: "Pick what it is, then add your references. Storyboards come next." },
+    existing: { title: "Existing project", subtitle: "Pick the folder. AgentOS reads it and makes the workspace." },
+    manual: { title: "Create workspace", subtitle: "Writes four files and one portfolio entry. Nothing is generated." },
+    brief: { title: "Plan with Hermes", subtitle: "Describe the idea. Hermes proposes a goal, scope, milestones and first tasks. You edit before anything exists." },
+    review: { title: "Review the plan", subtitle: reviewing },
+  };
+  const { title, subtitle } = heading[mode];
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[8vh] pb-8">
@@ -190,7 +200,7 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative flex max-h-full w-[min(92vw,40rem)] flex-col overflow-hidden rounded-xl border border-os-border-strong bg-os-surface"
+        className={cn("relative flex max-h-full flex-col overflow-hidden rounded-xl border border-os-border-strong bg-os-surface", mode === "new" ? "w-[min(94vw,54rem)]" : "w-[min(92vw,40rem)]")}
       >
         <header className="flex items-start justify-between gap-4 border-b border-os-border px-5 py-4">
           <div className="min-w-0">
@@ -215,21 +225,25 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
         </header>
 
         {mode === "choose" ? (
-          <div className="grid gap-3 px-5 py-5 sm:grid-cols-2">
-            <ChoiceCard
-              title="Create manually"
-              body="Name it, set a goal, point it at a repository. Four files from templates."
-              onClick={() => setMode("manual")}
-              autoFocus
-            />
-            <ChoiceCard
-              title="Plan with Hermes"
-              body="Describe the idea in a paragraph. Hermes proposes the shape; you approve it."
-              icon={<PenLine className="size-4 text-os-amber" strokeWidth={1.5} aria-hidden="true" />}
-              onClick={() => setMode("brief")}
-            />
+          <div className="px-5 py-5">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ChoiceCard title="New project" body="An app, a website or computer software. Pick the tech stack, add references, then draw storyboards." onClick={() => setMode("new")} autoFocus />
+              <ChoiceCard title="Existing project" body="Import a folder that is already on this computer. Nothing in it changes." onClick={() => setMode("existing")} />
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-x-1 text-[13px] leading-5 text-os-muted">
+              <span className="mr-2">Not a build?</span>
+              <CommandButton variant="quiet" onClick={() => setMode("manual")}>
+                Create manually
+              </CommandButton>
+              <CommandButton variant="quiet" onClick={() => setMode("brief")}>
+                Plan with Hermes
+              </CommandButton>
+            </div>
           </div>
         ) : null}
+
+        {mode === "new" ? <NewProjectForm onCancel={onClose} onCreated={(project, projectName) => finish(project, projectName, "?tab=start")} /> : null}
+        {mode === "existing" ? <ImportProjectForm onCancel={onClose} onOpenWorkspace={(existing) => open(`/workspaces/${existing}`)} onCreated={(project, projectName) => finish(project, projectName)} /> : null}
 
         {mode === "brief" ? (
           <form
@@ -429,13 +443,11 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
 function ChoiceCard({
   title,
   body,
-  icon,
   onClick,
   autoFocus,
 }: {
   title: string;
   body: string;
-  icon?: ReactNode;
   onClick: () => void;
   autoFocus?: boolean;
 }) {
@@ -447,7 +459,6 @@ function ChoiceCard({
       className="os-focus-ring group flex min-h-36 cursor-pointer flex-col items-start rounded-lg border border-os-border p-5 text-left transition-colors duration-150 hover:border-os-border-strong hover:bg-os-surface-raised"
     >
       <span className="flex items-center gap-2 text-[16px] leading-6 text-foreground">
-        {icon}
         {title}
       </span>
       <span className="mt-2 text-[13px] leading-5 text-os-muted">{body}</span>

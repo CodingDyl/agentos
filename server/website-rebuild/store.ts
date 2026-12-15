@@ -7,6 +7,11 @@ import {
   BASELINE_STAGE,
   GATED_STAGES,
   HERO_CONCEPTS,
+  STORYBOARD_IDS,
+  BUILD_MODE_LABEL,
+  RebuildPlanInputSchema,
+  type RebuildPlanInput,
+  BuildModeSchema,
   REBUILD_SKILL_ID,
   BrandKitSchema,
   MAX_BRAND_ASSETS,
@@ -22,6 +27,7 @@ import {
   type RebuildDecision,
   type RebuildDesignConcept,
   type RebuildEvent,
+  type BuildMode,
   type RebuildFunction,
   type RebuildRevision,
   type RebuildRun,
@@ -242,6 +248,12 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE runs ADD COLUMN art_budget REAL NOT NULL DEFAULT 0;
   ALTER TABLE runs ADD COLUMN art_spent REAL NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE runs ADD COLUMN build_mode TEXT NOT NULL DEFAULT 'website';
+  ALTER TABLE runs ADD COLUMN software_brief TEXT;
+  ALTER TABLE runs ADD COLUMN reference_asset_ids TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE runs ADD COLUMN storyboard_choice TEXT;
+  `,
 ];
 
 export function rebuildDatabase(): DatabaseSync {
@@ -284,6 +296,10 @@ interface RunRow {
   workspace_slug: string | null;
   repo_path: string | null;
   hero_choice: string | null;
+  build_mode: string | null;
+  software_brief: string | null;
+  reference_asset_ids: string | null;
+  storyboard_choice: string | null;
   brand_kit: string | null;
   site_note: string | null;
   motion_ref: string | null;
@@ -382,6 +398,10 @@ function toRun(row: RunRow, withDetail: boolean): RebuildRun {
     artBudget: row.art_budget ?? 0,
     artSpent: row.art_spent ?? 0,
     heroChoice: row.hero_choice ?? undefined,
+    storyboardChoice: row.storyboard_choice ?? undefined,
+    buildMode: BuildModeSchema.catch("website").parse(row.build_mode),
+    softwareBrief: row.software_brief ?? undefined,
+    referenceAssetIds: parseJson<string[]>(row.reference_asset_ids ?? "[]", []),
     siteNote: row.site_note ?? undefined,
     motionRef: row.motion_ref ?? undefined,
     motionBase: row.motion_base ?? undefined,
@@ -494,6 +514,9 @@ export interface NewRun {
   location: string;
   conversionGoal: string;
   requiredFunctions: RebuildFunction[];
+  buildMode?: BuildMode;
+  softwareBrief?: string;
+  referenceAssetIds?: string[];
   designTemplate: string;
   workerPlan?: RebuildWorkerPlan;
   skillVersion: string;
@@ -513,8 +536,8 @@ export function createOrReuseRun(input: NewRun): { run: RebuildRun; created: boo
   db.exec("BEGIN IMMEDIATE");
   try {
     db.prepare(
-      `INSERT INTO runs (id, prospect_id, company, company_slug, website_url, target_market, location, conversion_goal, required_functions, design_template, worker_plan, skill_id, skill_version, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO runs (id, prospect_id, company, company_slug, website_url, target_market, location, conversion_goal, required_functions, design_template, worker_plan, skill_id, skill_version, created_at, updated_at, build_mode, software_brief, reference_asset_ids)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       input.prospectId,
@@ -531,6 +554,9 @@ export function createOrReuseRun(input: NewRun): { run: RebuildRun; created: boo
       input.skillVersion,
       now,
       now,
+      input.buildMode ?? "website",
+      input.buildMode === "software" ? input.softwareBrief?.trim() || null : null,
+      JSON.stringify(input.referenceAssetIds ?? []),
     );
     const insert = db.prepare("INSERT INTO stages (run_id, stage, status) VALUES (?, ?, 'not_started')");
     for (const stage of STAGE_ORDER) insert.run(id, stage);
@@ -544,6 +570,48 @@ export function createOrReuseRun(input: NewRun): { run: RebuildRun; created: boo
   }
   logEvent(id, undefined, "info", `Rebuild started for ${input.company} using ${REBUILD_SKILL_ID} v${input.skillVersion}.`);
   return { run: readRun(id), created: true };
+}
+
+/**
+ * Changes what a run builds. Refused while any stage is working or once the
+ * features are approved. `startStoryboards` gives an older run the storyboard
+ * stage and sends the hero back to wait for it; the hero's revisions,
+ * decisions and notes (an open change request included) stay.
+ */
+export function updatePlan(runId: string, input: RebuildPlanInput): void {
+  const plan = RebuildPlanInputSchema.parse(input);
+  const run = readRun(runId);
+  if (run.stages.some((stage) => stage.status === "in_progress")) throw new RebuildError("A stage is working right now. Wait for it to finish, then change the plan.", 409);
+  const stageOf = (id: RebuildStageId) => run.stages.find((stage) => stage.id === id);
+  const functions = stageOf("functions");
+  if (functions?.status === "complete" && functions.approvedRevision !== undefined) throw new RebuildError("The features are already approved, so the plan can no longer change.", 409);
+  if (plan.startStoryboards) {
+    if (stageOf("storyboard")) throw new RebuildError("This rebuild already has the storyboard step.", 409);
+    if (stageOf("research")?.status !== "complete") throw new RebuildError("Research has to finish before storyboards can start.", 409);
+    const hero = stageOf("hero");
+    if (hero?.status === "complete") throw new RebuildError("The hero is already approved, so storyboards can no longer come before it.", 409);
+  }
+  const db = rebuildDatabase();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare("UPDATE runs SET build_mode = ?, software_brief = ?, required_functions = ?, reference_asset_ids = ?, updated_at = ? WHERE id = ?").run(
+      plan.buildMode,
+      plan.buildMode === "software" ? plan.softwareBrief?.trim() || null : null,
+      JSON.stringify(plan.requiredFunctions),
+      JSON.stringify(plan.referenceAssetIds),
+      iso(),
+      runId,
+    );
+    if (plan.startStoryboards) {
+      db.prepare("INSERT INTO stages (run_id, stage, status) VALUES (?, 'storyboard', 'not_started')").run(runId);
+      db.prepare("UPDATE stages SET status = 'not_started', blocker = NULL, activity = NULL, lease_owner = NULL, lease_until = NULL, job_id = NULL WHERE run_id = ? AND stage = 'hero'").run(runId);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  logEvent(runId, undefined, "info", `The plan was changed: ${BUILD_MODE_LABEL[plan.buildMode]}${plan.startStoryboards ? ", with storyboards before the hero" : ""}.`);
 }
 
 function touch(runId: string): void {
@@ -624,7 +692,8 @@ export function logEvent(runId: string, stage: RebuildStageId | undefined, level
  */
 export function startBlocker(run: RebuildRun, stage: RebuildStageId): string | undefined {
   const index = STAGE_ORDER.indexOf(stage);
-  for (const earlier of run.stages.slice(0, index)) {
+  // By position in the order, not in the list: runs from before storyboards have no such stage.
+  for (const earlier of run.stages.filter((entry) => STAGE_ORDER.indexOf(entry.id) < index)) {
     if (earlier.status === "awaiting_approval") return `Waiting for approval of ${earlier.id} revision ${earlier.revision}.`;
     if (earlier.status !== "complete") return `Waiting for ${earlier.id} to finish.`;
     if (GATED_STAGES.has(earlier.id) && earlier.approvedRevision !== earlier.revision) {
@@ -811,6 +880,9 @@ export function decide(runId: string, stage: RebuildStageId, revision: number, d
     if (stage === "hero" && decision === "approved" && !(HERO_CONCEPTS as readonly string[]).includes(choice ?? "")) {
       throw new RebuildError("Choose which concept to build before approving.", 422);
     }
+    if (stage === "storyboard" && decision === "approved" && !(STORYBOARD_IDS as readonly string[]).includes(choice ?? "")) {
+      throw new RebuildError("Choose which storyboard to design from before approving.", 422);
+    }
 
     db.prepare("INSERT INTO decisions (id, run_id, stage, revision, decision, note, at, choice, concept_notes, page_notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
       randomUUID(),
@@ -827,6 +899,7 @@ export function decide(runId: string, stage: RebuildStageId, revision: number, d
     if (decision === "approved") {
       db.prepare("UPDATE stages SET status = 'complete', approved_revision = ? WHERE run_id = ? AND stage = ?").run(revision, runId, stage);
       if (stage === "hero") db.prepare("UPDATE runs SET hero_choice = ? WHERE id = ?").run(choice ?? null, runId);
+      if (stage === "storyboard") db.prepare("UPDATE runs SET storyboard_choice = ? WHERE id = ?").run(choice ?? null, runId);
     } else {
       // Back in the queue for a new revision that answers the note.
       db.prepare("UPDATE stages SET status = 'not_started', activity = ? WHERE run_id = ? AND stage = ?").run(`Changes requested on revision ${revision}`, runId, stage);

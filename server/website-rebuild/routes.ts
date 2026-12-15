@@ -15,6 +15,7 @@ import {
   RebuildRetryInputSchema,
   RebuildStageIdSchema,
   RebuildStartSchema,
+  RebuildPlanInputSchema,
   WORKER_STAGES,
   type RebuildRun,
   type RebuildStageId,
@@ -29,10 +30,10 @@ import { REPORT_DIR } from "./reports";
 import { featureSettingsView, saveFeatureSettings } from "./feature-settings";
 import { defaultMotionPublishDeps, publishMotionPass } from "./motion-publish";
 import { FeatureSettingsInputSchema } from "../../shared/feature-settings-types";
-import { STAGE_HANDLERS, advanceInBackground, currentSkillVersion } from "./runner";
+import { STAGE_HANDLERS, advanceInBackground, attachRunReferences, currentSkillVersion } from "./runner";
 import { forcePreviewStage, markPreviewStage, recheckPreviewStage } from "./stages";
 import { isSkillEnabled } from "../skills/registry";
-import { addBrandAsset, createOrReuseRun, decide, editBrandKit, listRuns, readRun, RebuildError, recordArtifact, recoverAbandonedStages, resetForRetry, saveConceptNote, savePageNotes, runForProspect, runForWorkspace, setArtBudget, setRunField } from "./store";
+import { addBrandAsset, createOrReuseRun, decide, editBrandKit, listRuns, readRun, RebuildError, recordArtifact, recoverAbandonedStages, resetForRetry, updatePlan, saveConceptNote, savePageNotes, runForProspect, runForWorkspace, setArtBudget, setRunField } from "./store";
 import { startFreshConcepts } from "./design-fingerprints";
 
 /**
@@ -62,7 +63,8 @@ rebuildRouter.use((request, response, next) => {
 async function stageWorkerOptions(run: RebuildRun, stage: RebuildStageId): Promise<StageWorkerOption[]> {
   const needs = WORKER_STAGES[stage];
   if (!needs) throw new RebuildError("This stage doesn't use a worker.", 422);
-  const plan = run.workerPlan[stage as keyof RebuildRun["workerPlan"]] ?? [];
+  // Storyboards are drawn by the workers that design the hero.
+  const plan = run.workerPlan[(stage === "storyboard" ? "hero" : stage) as keyof RebuildRun["workerPlan"]] ?? [];
   const capable = listWorkers().filter((worker) => !worker.simulated && worker.id !== "mock" && worker.capabilities.includes(needs));
   const options = await Promise.all(
     capable.map(async (worker) => {
@@ -184,6 +186,25 @@ rebuildRouter.post("/", async (request, response) => {
     const { run, created } = createOrReuseRun({ ...parsed.data, skillVersion: await currentSkillVersion() });
     advanceInBackground(run.id);
     response.status(created ? 201 : 200).json(run);
+  } catch (error) {
+    fail(response, error);
+  }
+});
+
+/** Changes what an existing rebuild builds. Only adding storyboards sets the runner going. */
+rebuildRouter.post("/:id/plan", async (request, response) => {
+  const input = RebuildPlanInputSchema.safeParse(request.body);
+  if (!input.success) {
+    response.status(422).json({ error: input.error.issues[0]?.message ?? "Check the plan." });
+    return;
+  }
+  try {
+    const { id, referenceAssetIds: before } = readRun(request.params.id);
+    updatePlan(id, input.data);
+    const run = readRun(id);
+    if (run.workspaceSlug) await attachRunReferences(id, run.workspaceSlug, run.referenceAssetIds, before.filter((entry) => !run.referenceAssetIds.includes(entry)));
+    if (input.data.startStoryboards) advanceInBackground(id);
+    response.json(readRun(id));
   } catch (error) {
     fail(response, error);
   }

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Loader2, MessageSquareText, RotateCcw } from "lucide-react";
 import {
   BASELINE_STAGE,
+  BUILD_MODE_LABEL,
   GATED_STAGES,
   HERO_CONCEPTS,
   REBUILD_FUNCTION_LABEL,
@@ -28,10 +29,13 @@ import { ConceptViewer, type NoteState } from "./concept-viewer";
 import { PreviewPublishActions } from "./preview-publish-actions";
 import { ReviewVerdictGate } from "./review-verdict-gate";
 import { needsOverride, revisionVerdict } from "./review-verdict-model";
+import { PlanEditor } from "./plan-editor";
 import { StageStatusTag } from "./rebuild-status";
+import { storyboardImages } from "./storyboard-choice-model";
+import { ChosenStoryboard, StoryboardReview } from "./storyboard-review";
 
 /**
- * One client website rebuild: the seven stages, what each produced, what is
+ * One client website rebuild: its stages, what each produced, what is
  * happening now, and the checkpoints where you approve or ask for changes.
  * It polls while a stage is working, so you can leave it open and follow along.
  */
@@ -86,13 +90,13 @@ export function RebuildView({ run, inWorkspace = false }: { run: RebuildRun; inW
             ) : (
               "No current website"
             )}{" "}
-            · {run.targetMarket} · {run.location} · Goal: {run.conversionGoal}
-            {run.requiredFunctions.length > 0 ? ` · Needs: ${run.requiredFunctions.map((value) => REBUILD_FUNCTION_LABEL[value]).join(", ")}` : ""}
+            · {run.targetMarket} · {run.location} · Goal: {run.conversionGoal} · Building: {BUILD_MODE_LABEL[run.buildMode]}
+            {run.buildMode !== "software" && run.requiredFunctions.length > 0 ? ` · Needs: ${run.requiredFunctions.map((value) => REBUILD_FUNCTION_LABEL[value]).join(", ")}` : ""}
           </p>
         </div>
         <div className="text-[13px] text-paper-sage sm:text-right">
           <div className="text-[14px] font-semibold text-paper-moss">
-            {done} of {REBUILD_STAGES.length} stages complete
+            {done} of {run.stages.length} stages complete
           </div>
           {inWorkspace ? (
             <Link to={`/rebuilds/${encodeURIComponent(run.id)}`} className="text-paper-blue hover:underline">
@@ -109,12 +113,15 @@ export function RebuildView({ run, inWorkspace = false }: { run: RebuildRun; inW
         </div>
       </header>
 
-      <div className="h-1.5 w-full bg-paper-stone" role="progressbar" aria-label="Rebuild progress" aria-valuemin={0} aria-valuemax={REBUILD_STAGES.length} aria-valuenow={done}>
-        <div className="h-full bg-paper-blue transition-[width] duration-300" style={{ width: `${(done / REBUILD_STAGES.length) * 100}%` }} />
+      <div className="h-1.5 w-full bg-paper-stone" role="progressbar" aria-label="Rebuild progress" aria-valuemin={0} aria-valuemax={run.stages.length} aria-valuenow={done}>
+        <div className="h-full bg-paper-blue transition-[width] duration-300" style={{ width: `${run.stages.length > 0 ? (done / run.stages.length) * 100 : 0}%` }} />
       </div>
 
+      <PlanEditor run={run} />
+
+      {/* This run's own stages, in the flow's order: a run from before storyboards has no such stage, and its numbering has no gap. */}
       <ol className="grid gap-3" aria-label="Stages">
-        {REBUILD_STAGES.map((definition, index) => {
+        {REBUILD_STAGES.filter((definition) => run.stages.some((entry) => entry.id === definition.id)).map((definition, index) => {
           const stage = run.stages.find((entry) => entry.id === definition.id);
           return stage ? <StageCard key={definition.id} run={run} stage={stage} index={index} /> : null;
         })}
@@ -129,7 +136,7 @@ export function RebuildView({ run, inWorkspace = false }: { run: RebuildRun; inW
 }
 
 function StageCard({ run, stage, index }: { run: RebuildRun; stage: RebuildStage; index: number }) {
-  const definition = REBUILD_STAGES[index];
+  const definition = REBUILD_STAGES.find((entry) => entry.id === stage.id) ?? REBUILD_STAGES[index];
   const retry = useRetryStage(run.id);
   const skip = useSkipCapture(run.id);
   const artifacts = run.artifacts.filter((artifact) => artifact.stage === stage.id && artifact.media === "document");
@@ -207,7 +214,7 @@ function StageCard({ run, stage, index }: { run: RebuildRun; stage: RebuildStage
         ) : null}
 
         {/* The capture stage's images are the brand kit, shown in its own panel. */}
-        {images.length > 0 && stage.id !== "hero" && stage.id !== "capture" && !(stage.id === BASELINE_STAGE && stage.status === "awaiting_approval") ? <ScreenshotGallery images={images} revision={shownRevision} /> : null}
+        {images.length > 0 && stage.id !== "hero" && stage.id !== "storyboard" && stage.id !== "capture" && !(stage.id === BASELINE_STAGE && stage.status === "awaiting_approval") ? <ScreenshotGallery images={images} revision={shownRevision} /> : null}
         {stage.id === "capture" && run.brandKit ? <BrandKitPanel run={run} /> : null}
         {stage.id === "functions" ? <FeatureSettingsPanel run={run} /> : null}
 
@@ -224,7 +231,17 @@ function StageCard({ run, stage, index }: { run: RebuildRun; stage: RebuildStage
           </ul>
         ) : null}
 
-        {stage.status === "awaiting_approval" ? stage.id === BASELINE_STAGE ? <BaselineReview run={run} stage={stage} /> : <ReviewPanel run={run} stage={stage} images={images} /> : stage.id === "hero" && images.length > 0 ? <ConceptGallery images={images} chosen={run.heroChoice} branded={Boolean(run.brandKit)} designs={run.designConcepts} /> : null}
+        {stage.id === "hero" && images.length > 0 ? (
+          <>
+            <p className="mt-3 max-w-[75ch] text-[13px] leading-5 text-paper-char">These are hero-only concepts: the navigation and the hero, nothing below. Use them to judge the font, the style and the imagery. The pages come next, in the build stage.</p>
+            {run.storyboardChoice ? <ChosenStoryboard choice={run.storyboardChoice} images={storyboardImages(run.artifacts, run.stages.find((entry) => entry.id === "storyboard"))} compact /> : null}
+          </>
+        ) : null}
+        {stage.id === "storyboard" && stage.status === "awaiting_approval" ? (
+          <StoryboardReview run={run} stage={stage} images={images} />
+        ) : stage.id === "storyboard" && run.storyboardChoice ? (
+          <ChosenStoryboard choice={run.storyboardChoice} images={storyboardImages(run.artifacts, stage)} />
+        ) : stage.status === "awaiting_approval" ? stage.id === BASELINE_STAGE ? <BaselineReview run={run} stage={stage} /> : <ReviewPanel run={run} stage={stage} images={images} /> : stage.id === "hero" && images.length > 0 ? <ConceptGallery images={images} chosen={run.heroChoice} branded={Boolean(run.brandKit)} designs={run.designConcepts} /> : null}
 
         {stage.id === "preview" && run.previewUrl ? (
           <a href={run.previewUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-paper-blue hover:underline">
@@ -587,12 +604,18 @@ function ScreenshotGallery({ images, revision }: { images: RebuildArtifact[]; re
   );
 }
 
+/** The stages of this run that wait for approval, by title: "Storyboards, Hero concepts and Copy and structure". */
+function checkpoints(run: RebuildRun): string {
+  const titles = REBUILD_STAGES.filter((definition) => definition.gate && run.stages.some((entry) => entry.id === definition.id)).map((definition) => definition.title);
+  return titles.length > 1 ? `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)}` : (titles[0] ?? "No stage");
+}
+
 function DecisionHistory({ run }: { run: RebuildRun }) {
   const title = (stage: string) => REBUILD_STAGES.find((entry) => entry.id === stage)?.title ?? stage;
   return (
     <PaperSection label="Approvals and feedback" count={run.decisions.length}>
       {run.decisions.length === 0 ? (
-        <p className="text-[13px] text-paper-sage">Nothing reviewed yet. Stages 4, 5 and 6 stop here for you.</p>
+        <p className="text-[13px] text-paper-sage">Nothing reviewed yet. {checkpoints(run)} stop here for you.</p>
       ) : (
         <ul className="grid gap-2">
           {[...run.decisions].reverse().map((decision) => (

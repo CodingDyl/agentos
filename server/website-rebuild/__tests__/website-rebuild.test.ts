@@ -10,10 +10,10 @@ process.env.AGENTOS_UI_DIR = root;
 process.env.AGENTOS_CLIENT_SITES_DIR = "/Volumes/agentos-test-drive-not-present/clients";
 
 const store = await import("../store");
-const { advance, STAGE_HANDLERS, StageBlocked } = await import("../runner");
+const { advance, STAGE_HANDLERS, StageBlocked, attachRunReferences } = await import("../runner");
 const { captureSite, parseRobots, robotsAllows, normalizePageUrl } = await import("../capture");
 const { buildManifest, buildStructure, buildTranscript } = await import("../reports");
-const { socialProfilePlatform, changeRequestText } = await import("../../../shared/website-rebuild-types");
+const { socialProfilePlatform, changeRequestText, RebuildStartSchema, RebuildPlanInputSchema } = await import("../../../shared/website-rebuild-types");
 type CapturedPage = import("../capture").CapturedPage;
 type RunnerDeps = import("../runner").RunnerDeps;
 type StageHandler = import("../runner").StageHandler;
@@ -65,6 +65,13 @@ const fakeDeps: RunnerDeps = {
 const produce: StageHandler = async (context) => ({ summary: `${context.stage} done`, artifactIds: [] });
 const allProduce = Object.fromEntries(Object.keys(STAGE_HANDLERS).map((id) => [id, produce])) as Record<RebuildStageId, StageHandler>;
 
+/** Runs to the hero checkpoint: the storyboard is approved on the way. */
+async function toHero(runId: string) {
+  await advance(runId, allProduce, fakeDeps);
+  store.decide(runId, "storyboard", 1, "approved", undefined, "board-b");
+  await advance(runId, allProduce, fakeDeps);
+}
+
 const status = (runId: string, stage: RebuildStageId) => store.readRun(runId).stages.find((entry) => entry.id === stage);
 
 describe("runs", () => {
@@ -75,7 +82,117 @@ describe("runs", () => {
     assert.equal(second.created, false);
     assert.equal(second.run.id, first.run.id);
     assert.equal(first.run.companySlug, "total_electric");
-    assert.equal(first.run.stages.length, 7);
+    assert.equal(first.run.stages.length, 8);
+    assert.deepEqual(first.run.stages.map((entry) => entry.id), ["workspace", "capture", "research", "storyboard", "hero", "build", "functions", "preview"]);
+    assert.equal(first.run.buildMode, "website");
+    assert.deepEqual(first.run.referenceAssetIds, []);
+  });
+});
+
+describe("the start form's build mode", () => {
+  const brief = { prospectId: "p", company: "Acme", targetMarket: "Homeowners", location: "Cape Town", conversionGoal: "Book a call" };
+
+  it("defaults to a plain website with no references", () => {
+    const parsed = RebuildStartSchema.parse(brief);
+    assert.equal(parsed.buildMode, "website");
+    assert.deepEqual(parsed.referenceAssetIds, []);
+  });
+
+  it("needs a brief for software, and nothing else does", () => {
+    assert.equal(RebuildStartSchema.safeParse({ ...brief, buildMode: "software" }).success, false);
+    assert.equal(RebuildStartSchema.safeParse({ ...brief, buildMode: "software", softwareBrief: "   " }).success, false);
+    assert.equal(RebuildStartSchema.safeParse({ ...brief, buildMode: "software", softwareBrief: "A booking tool for plumbers" }).success, true);
+    assert.equal(RebuildStartSchema.safeParse({ ...brief, buildMode: "website_crm", requiredFunctions: ["crm", "quotes", "booking"] }).success, true);
+    assert.equal(RebuildStartSchema.safeParse({ ...brief, buildMode: "nonsense" }).success, false);
+    assert.equal(RebuildStartSchema.safeParse({ ...brief, softwareBrief: "x".repeat(8001), buildMode: "software" }).success, false);
+    assert.equal(RebuildStartSchema.safeParse({ ...brief, referenceAssetIds: Array.from({ length: 13 }, (_, index) => `a${index}`) }).success, false);
+  });
+
+  it("is saved on the run and read back", () => {
+    const { run } = store.createOrReuseRun({ prospectId: "mode", company: "Acme", websiteUrl: "", targetMarket: "m", location: "l", conversionGoal: "g", requiredFunctions: ["crm"], buildMode: "software", softwareBrief: "  A quoting tool  ", referenceAssetIds: ["a1", "a2"], designTemplate: "DESIGN.md", skillVersion: "1.0.0" });
+    const read = store.readRun(run.id);
+    assert.equal(read.buildMode, "software");
+    assert.equal(read.softwareBrief, "A quoting tool");
+    assert.deepEqual(read.referenceAssetIds, ["a1", "a2"]);
+    assert.deepEqual(read.requiredFunctions, ["crm"]);
+  });
+});
+
+describe("changing a run's plan", () => {
+  const plan = { buildMode: "website_crm" as const, requiredFunctions: ["crm" as const, "quotes" as const], referenceAssetIds: ["a1"] };
+  const legacyRun = () => {
+    const { run } = newRun("plan");
+    store.rebuildDatabase().prepare("DELETE FROM stages WHERE run_id = ? AND stage = 'storyboard'").run(run.id);
+    return run;
+  };
+
+  it("saves an edit", () => {
+    const { run } = newRun("plan-edit");
+    store.updatePlan(run.id, plan);
+    const read = store.readRun(run.id);
+    assert.equal(read.buildMode, "website_crm");
+    assert.deepEqual(read.requiredFunctions, ["crm", "quotes"]);
+    assert.deepEqual(read.referenceAssetIds, ["a1"]);
+    assert.match(read.events[0].message, /plan was changed/);
+  });
+
+  it("needs a brief for software", () => {
+    assert.equal(RebuildPlanInputSchema.safeParse({ ...plan, buildMode: "software" }).success, false);
+    assert.equal(RebuildPlanInputSchema.safeParse({ ...plan, buildMode: "software", softwareBrief: "A quoting tool" }).success, true);
+    assert.equal(RebuildPlanInputSchema.parse(plan).startStoryboards, false);
+    const { run } = newRun("plan-sw");
+    assert.throws(() => store.updatePlan(run.id, { ...plan, buildMode: "software" }));
+  });
+
+  it("is refused while a stage is working, and after the features are approved", () => {
+    const { run } = newRun("plan-refused");
+    assert.equal(store.claimStage(run.id, "workspace", "w"), true);
+    assert.throws(() => store.updatePlan(run.id, plan), /working right now/);
+    store.rebuildDatabase().prepare("UPDATE stages SET status = 'not_started' WHERE run_id = ?").run(run.id);
+    store.rebuildDatabase().prepare("UPDATE stages SET status = 'complete', revision = 1, approved_revision = 1 WHERE run_id = ? AND stage = 'functions'").run(run.id);
+    assert.throws(() => store.updatePlan(run.id, plan), /already approved/);
+  });
+
+  it("gives an older run the storyboard step, in order, holds the hero for it and keeps its change request", async () => {
+    const run = legacyRun();
+    await advance(run.id, allProduce, fakeDeps);
+    store.decide(run.id, "hero", 1, "changes_requested", "Warmer colours");
+    store.updatePlan(run.id, { ...plan, startStoryboards: true });
+    const after = store.readRun(run.id);
+    assert.deepEqual(after.stages.map((entry) => entry.id), ["workspace", "capture", "research", "storyboard", "hero", "build", "functions", "preview"]);
+    assert.equal(status(run.id, "storyboard")?.status, "not_started");
+    assert.equal(status(run.id, "hero")?.status, "not_started");
+    assert.equal(store.openChangeRequest(run.id, "hero")?.note, "Warmer colours");
+    assert.match(store.startBlocker(after, "hero") ?? "", /storyboard/);
+    await advance(run.id, allProduce, fakeDeps);
+    assert.equal(status(run.id, "storyboard")?.status, "awaiting_approval");
+    assert.equal(status(run.id, "hero")?.status, "not_started");
+    store.decide(run.id, "storyboard", 1, "approved", undefined, "board-a");
+    await advance(run.id, allProduce, fakeDeps);
+    assert.equal(status(run.id, "hero")?.revision, 2);
+    assert.throws(() => store.updatePlan(run.id, { ...plan, startStoryboards: true }), /already has/);
+  });
+
+  it("will not add storyboards once the hero is approved or before research is done", async () => {
+    const early = legacyRun();
+    assert.throws(() => store.updatePlan(early.id, { ...plan, startStoryboards: true }), /Research has to finish/);
+    await advance(early.id, allProduce, fakeDeps);
+    store.decide(early.id, "hero", 1, "approved", undefined, "concept-a");
+    assert.throws(() => store.updatePlan(early.id, { ...plan, startStoryboards: true }), /hero is already approved/);
+  });
+});
+
+describe("references on the workspace", () => {
+  it("attaches the run's references when the workspace stage runs, and only warns when that fails", async () => {
+    const { run } = newRun("refs");
+    store.updatePlan(run.id, { buildMode: "website", requiredFunctions: [], referenceAssetIds: ["a1", "a2"] });
+    const attached: [string, readonly string[]][] = [];
+    await advance(run.id, { ...allProduce, workspace: STAGE_HANDLERS.workspace }, { ...fakeDeps, attachReferences: async (slug, ids) => { attached.push([slug, ids]); return [...ids]; } });
+    assert.deepEqual(attached, [["total-electric", ["a1", "a2"]]]);
+    assert.equal(status(run.id, "workspace")?.status, "complete");
+
+    await attachRunReferences(run.id, "total-electric", ["a1"], [], async () => { throw new Error("vault offline"); });
+    assert.ok(store.readRun(run.id).events.some((event) => event.level === "warning" && /could not be attached.*vault offline/.test(event.message)));
   });
 });
 
@@ -139,6 +256,14 @@ describe("approval checkpoints", () => {
   it("stops at each gate until the latest revision is approved", async () => {
     const { run } = newRun();
     await advance(run.id, allProduce, fakeDeps);
+    // Hero waits for the storyboard, whatever the page does.
+    assert.equal(status(run.id, "storyboard")?.status, "awaiting_approval");
+    assert.equal(status(run.id, "hero")?.status, "not_started");
+    assert.equal(store.claimStage(run.id, "hero", "someone"), false);
+    assert.match(store.startBlocker(store.readRun(run.id), "hero") ?? "", /approval of storyboard revision 1/);
+
+    store.decide(run.id, "storyboard", 1, "approved", undefined, "board-a");
+    await advance(run.id, allProduce, fakeDeps);
     assert.equal(status(run.id, "hero")?.status, "awaiting_approval");
     assert.equal(status(run.id, "build")?.status, "not_started");
 
@@ -149,11 +274,42 @@ describe("approval checkpoints", () => {
     store.decide(run.id, "hero", 1, "approved", undefined, "concept-a");
     await advance(run.id, allProduce, fakeDeps);
     assert.equal(status(run.id, "build")?.status, "awaiting_approval");
+    // Approving the hero leaves the storyboard choice alone.
+    assert.equal(store.readRun(run.id).storyboardChoice, "board-a");
+    assert.equal(store.readRun(run.id).heroChoice, "concept-a");
+  });
+
+  it("approving the storyboard needs one of its three boards; a change request redoes it and holds the hero back", async () => {
+    const { run } = newRun();
+    await advance(run.id, allProduce, fakeDeps);
+    assert.throws(() => store.decide(run.id, "storyboard", 1, "approved"), /Choose which storyboard/);
+    assert.throws(() => store.decide(run.id, "storyboard", 1, "approved", undefined, "concept-a"), /Choose which storyboard/);
+    assert.throws(() => store.decide(run.id, "storyboard", 1, "changes_requested", undefined, undefined, { "concept-a": "x" }), /Only the hero concepts/);
+    store.decide(run.id, "storyboard", 1, "changes_requested", "Fewer sections on the home page");
+    assert.equal(store.openChangeRequest(run.id, "storyboard")?.note, "Fewer sections on the home page");
+    await advance(run.id, allProduce, fakeDeps);
+    assert.equal(status(run.id, "storyboard")?.revision, 2);
+    assert.equal(status(run.id, "hero")?.status, "not_started");
+    store.decide(run.id, "storyboard", 2, "approved", undefined, "board-c");
+    assert.equal(store.readRun(run.id).storyboardChoice, "board-c");
+  });
+
+  it("keeps working for a run from before storyboards, which has no such stage", async () => {
+    const { run } = newRun("legacy");
+    store.rebuildDatabase().prepare("DELETE FROM stages WHERE run_id = ? AND stage = 'storyboard'").run(run.id);
+    assert.equal(store.readRun(run.id).stages.length, 7);
+    await advance(run.id, allProduce, fakeDeps);
+    // Research is done and the hero is next, with nothing to wait for before it.
+    assert.equal(status(run.id, "hero")?.status, "awaiting_approval");
+    assert.equal(store.readRun(run.id).storyboardChoice, undefined);
+    store.decide(run.id, "hero", 1, "approved", undefined, "concept-a");
+    await advance(run.id, allProduce, fakeDeps);
+    assert.equal(status(run.id, "build")?.status, "awaiting_approval");
   });
 
   it("refuses an approval for a revision that is not the latest one under review", async () => {
     const { run } = newRun();
-    await advance(run.id, allProduce, fakeDeps);
+    await toHero(run.id);
     assert.throws(() => store.decide(run.id, "hero", 2, "approved"), /not the latest/);
     assert.throws(() => store.decide(run.id, "capture", 1, "approved"), /no approval checkpoint/);
     assert.throws(() => store.decide(run.id, "hero", 1, "changes_requested"), /Say what should change/);
@@ -161,7 +317,7 @@ describe("approval checkpoints", () => {
 
   it("a change request makes a new revision and keeps the history of both decisions", async () => {
     const { run } = newRun();
-    await advance(run.id, allProduce, fakeDeps);
+    await toHero(run.id);
     store.decide(run.id, "hero", 1, "changes_requested", "Warmer colours, bigger phone number");
     assert.equal(store.openChangeRequest(run.id, "hero")?.note, "Warmer colours, bigger phone number");
     await advance(run.id, allProduce, fakeDeps);
@@ -170,13 +326,13 @@ describe("approval checkpoints", () => {
     // Approving the old revision is refused; the new one is what was reviewed.
     assert.throws(() => store.decide(run.id, "hero", 1, "approved"), /not the latest/);
     store.decide(run.id, "hero", 2, "approved", undefined, "concept-b");
-    const decisions = store.readRun(run.id).decisions;
+    const decisions = store.readRun(run.id).decisions.filter((entry) => entry.stage === "hero");
     assert.deepEqual(decisions.map((entry) => [entry.revision, entry.decision]), [[1, "changes_requested"], [2, "approved"]]);
   });
 
   it("keeps notes per hero concept, saved on the revision, and sends them with a change request", async () => {
     const { run } = newRun();
-    await advance(run.id, allProduce, fakeDeps);
+    await toHero(run.id);
     store.saveConceptNote(run.id, "hero", 1, "concept-a", "Keep the headline, drop the badge");
     store.saveConceptNote(run.id, "hero", 1, "concept-c", "Too loud");
     store.saveConceptNote(run.id, "hero", 1, "concept-c", "");
@@ -196,7 +352,7 @@ describe("approval checkpoints", () => {
 
   it("a new revision of an approved deliverable pauses the work that depended on it", async () => {
     const { run } = newRun();
-    await advance(run.id, allProduce, fakeDeps);
+    await toHero(run.id);
     store.decide(run.id, "hero", 1, "approved", undefined, "concept-a");
     await advance(run.id, allProduce, fakeDeps);
     assert.equal(status(run.id, "build")?.status, "awaiting_approval");

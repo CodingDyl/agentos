@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { HERO_CONCEPTS, REBUILD_FUNCTION_LABEL, approvedCommit, previewCommit, type RebuildRun } from "../../shared/website-rebuild-types";
+import { HERO_CONCEPTS, REBUILD_FUNCTION_LABEL, STORYBOARD_IDS, approvedCommit, previewCommit, type RebuildRun, type RebuildStageId } from "../../shared/website-rebuild-types";
 import type { WorkerJob } from "../../shared/worker-types";
 import { agentOSRoot, readOptionalFile } from "../agentos/filesystem";
 import { patchProject } from "../agentos/mutations/projects";
@@ -48,6 +48,10 @@ import {
   auditFile,
   STRATEGY_FILE,
   INVENTORY_FILE,
+  SOFTWARE_SPEC_FILE,
+  skillBriefLines,
+  storyboardBrief,
+  storyboardFiles,
   type ApprovedConcept,
   type DesignBriefInput,
   type RenderedShots,
@@ -91,6 +95,7 @@ import {
   type DirectionAssignment,
   type GateResult,
 } from "./design-fingerprints";
+import { resolveSkillFolders, skillsForStage } from "./skill-set";
 import { integrateJob, pickWorker, runJob, WorkerStageBlocked, type PickedWorker } from "./workers";
 
 /** What the library may tell each build stage. A stage reads only the kinds that bear on it. */
@@ -99,6 +104,37 @@ const BUILD_KINDS = ["component", "layout", "pattern", "style", "motion"] as con
 const FUNCTION_KINDS = ["function", "pattern", "component"] as const;
 
 const withPatterns = (brief: string, patterns: string) => (patterns ? `${brief}\n\n${patterns}` : brief);
+
+/** The brief, then one line per skill the worker may open. */
+const withSkills = (brief: string, folders: readonly string[]) => {
+  const lines = skillBriefLines(folders);
+  return lines.length > 0 ? `${brief}\n\n${lines.join("\n")}` : brief;
+};
+
+/**
+ * The skills a stage's workers may read. Claude Code takes at most four
+ * read-only folders (the job schema), and the job manager adds the media folder
+ * of the owner's references as a fifth when it has room. So when the skills and
+ * the stage's own folders would not fit in three, the skills are granted as
+ * their parent folders instead (read-only either way). The folders are real
+ * paths, never the symlinks that name them.
+ */
+const READ_ONLY_ROOT_BUDGET = 3;
+interface SkillGrant {
+  folders: string[];
+  roots: (extra?: readonly string[]) => string[];
+}
+function skillGrant(context: StageContext, stage: RebuildStageId): SkillGrant {
+  const { folders, missing } = resolveSkillFolders(skillsForStage(stage, context.run.buildMode));
+  if (missing.length > 0) context.log(`These skills could not be found, so the ${stage} workers will not have them: ${missing.join(", ")}.`, "warning");
+  return {
+    folders,
+    roots: (extra = []) => {
+      const whole = [...new Set([...folders, ...extra])];
+      return (whole.length <= READ_ONLY_ROOT_BUDGET ? whole : [...new Set([...folders.map((folder) => path.dirname(folder)), ...extra])]).slice(0, 4);
+    },
+  };
+}
 
 /**
  * Stages 3 to 6: research, hero concepts, copy and structure, functions.
@@ -624,11 +660,17 @@ function conceptWorkers(context: StageContext, plan: RebuildRun["workerPlan"]["h
 }
 
 const DESIGN_SKILL = "website-design-direction";
-/** A job reads the skill's reference files from here, without being able to change them. */
-const skillFolder = path.join(APP_ROOT, "skills", DESIGN_SKILL);
+
+/** The files a concept must leave, and the one thing a hero page must not have: a footer means it grew into a full page. */
+const heroValidation = (concept: string) => `test -s design/${concept}/DESIGN.md && test -s design/${concept}/hero.html && ! grep -qi '<footer' design/${concept}/hero.html`;
 
 /** A marker AgentOS commits once a step of this revision is done, so a retry does not repeat or re-bill it. */
 const marker = (name: string) => `design/.done/${name}`;
+/** Part of the hero's markers, so work done before a storyboard was approved is done again to follow it. */
+const boardTag = (run: RebuildRun) => {
+  const approved = run.stages.find((stage) => stage.id === "storyboard")?.approvedRevision;
+  return approved ? `-sb${approved}` : "";
+};
 
 /** Fonts and motion libraries for these concepts, in the client repo, before a worker needs them. */
 async function seedConceptKit(context: StageContext, deps: StageDeps, repo: string, design: DesignBriefInput, targets: readonly ConceptId[]): Promise<Partial<Record<ConceptId, string[]>>> {
@@ -647,13 +689,13 @@ async function seedConceptKit(context: StageContext, deps: StageDeps, repo: stri
 }
 
 /** The strategy job, then any imagery it asked for, each done once per generation of concepts. */
-async function writeStrategy(context: StageContext, deps: StageDeps, repo: string, design: DesignBriefInput, generation: number, extras: DesignJobExtras): Promise<void> {
+async function writeStrategy(context: StageContext, deps: StageDeps, repo: string, design: DesignBriefInput, generation: number, extras: DesignJobExtras, skillFolders: readonly string[]): Promise<void> {
   const { run } = context;
-  const done = marker(`strategy-g${generation}`);
+  const done = marker(`strategy-g${generation}${boardTag(run)}`);
   const credits = Math.max(0, readRun(run.id).artBudget - readRun(run.id).artSpent);
   if (!(await deps.readRepoFile(repo, done))) {
     context.activity("Writing the creative strategy");
-    await designJob(() => sideJob(context, deps, repo, context.record.workerOverride ? [context.record.workerOverride] : run.workerPlan.hero, strategyBrief(run, design, credits, context.changeRequest), "execute", [`test -s ${STRATEGY_FILE}`], `rebuild/hero-r${context.revision}-strategy`, "Creative strategy", extras));
+    await designJob(() => sideJob(context, deps, repo, context.record.workerOverride ? [context.record.workerOverride] : run.workerPlan.hero, withSkills(strategyBrief(run, design, credits, context.changeRequest), skillFolders), "execute", [`test -s ${STRATEGY_FILE}`], `rebuild/hero-r${context.revision}-strategy`, "Creative strategy", extras));
     await deps.commitFiles(repo, { [done]: `${context.revision}\n` }, `${run.company}: strategy done`);
   }
   const artDone = marker(`art-g${generation}`);
@@ -677,6 +719,65 @@ async function conceptArt(repo: string, concept: ConceptId): Promise<string[]> {
   return names.filter((name) => !name.startsWith(".") && /\.(png|jpe?g|webp)$/i.test(name)).map((name) => `design/${concept}/art/${name}`);
 }
 
+/**
+ * Stage 4: three low-fidelity storyboards, written by one job. The owner picks
+ * one before any hero is designed, so the hero and the build follow its message,
+ * first action and funnel.
+ */
+export const storyboardStage: StageHandler = async (context) => {
+  const deps = stageDeps.current;
+  const { run } = context;
+  const repo = await repoFor(context, deps);
+  const grant = skillGrant(context, "storyboard");
+  const done = marker(`storyboard-job-r${context.revision}`);
+  // A retry after the photographs failed keeps the boards already drawn.
+  let workerName = (await deps.readRepoFile(repo, done))?.trim();
+  if (!workerName) {
+    // An older run's hero change request still open: the boards answer it too.
+    const heroRequest = openChangeRequest(run.id, "hero");
+    const heroNote = heroRequest ? [heroRequest.note, ...Object.values(heroRequest.conceptNotes ?? {})].map((text) => text?.trim()).filter(Boolean).join("\n\n") : "";
+    const files = STORYBOARD_IDS.flatMap((id) => Object.values(storyboardFiles(id)));
+    const candidates = context.record.workerOverride ? [context.record.workerOverride] : run.workerPlan.hero;
+    context.activity("Drawing three storyboards");
+    const { worker } = await designJob(() =>
+      sideJob(
+        context,
+        deps,
+        repo,
+        candidates,
+        withSkills(storyboardBrief(run, context.changeRequest, heroNote || undefined), grant.folders),
+        "execute",
+        [files.map((file) => `test -s ${file}`).join(" && ")],
+        `rebuild/storyboard-r${context.revision}-boards`,
+        "Storyboards",
+        { claudeReadOnlyRoots: grant.roots() },
+      ),
+    );
+    const missing = [];
+    for (const file of files) if (!(await deps.readRepoFile(repo, file))?.trim()) missing.push(file);
+    if (missing.length > 0) throw new StageBlocked(`${worker.name} finished without writing ${missing.join(", ")}. Retry to run it again.`);
+    await deps.commitFiles(repo, { [done]: `${worker.name}\n` }, `${run.company}: storyboards drawn`);
+    workerName = worker.name;
+  }
+
+  context.activity("Photographing the storyboards at desktop and phone widths");
+  let shots: Awaited<ReturnType<StageDeps["screenshot"]>>;
+  try {
+    shots = await deps.screenshot(STORYBOARD_IDS.map((id) => ({ name: id, target: path.join(repo, storyboardFiles(id).page) })), await deps.scratchDir("storyboard"), { fullPage: true });
+  } catch (error) {
+    throw new StageBlocked(`The storyboards were drawn but could not be photographed: ${error instanceof Error ? error.message : "unknown error"}. Retry once Playwright works.`);
+  }
+  const artifactIds: string[] = [];
+  for (const shot of shots) artifactIds.push(await context.writeImage(`${shot.name}-${shot.viewport}`, `${shot.name} (${shot.viewport})`, shot.file));
+  for (const id of STORYBOARD_IDS) {
+    const notes = await deps.readRepoFile(repo, storyboardFiles(id).notes);
+    if (notes) artifactIds.push(await context.writeReport(`storyboard_${id.replace("-", "_")}`, `${id} board.md`, wrapReport(run, `${id} storyboard`, notes, { revision: String(context.revision) })));
+  }
+  const commit = (await deps.commitFiles(repo, { [marker(`storyboard-r${context.revision}`)]: `${context.revision}\n` }, `${run.company}: storyboards (revision ${context.revision})`)) ?? (await headCommit(repo));
+  await tagRevision(repo, commit, `rebuild/storyboard-r${context.revision}`);
+  return { summary: `${workerName} drew three storyboards, one visitor journey each. Choose one; the hero concepts and the build follow it.`, artifactIds, ref: commit, worker: workerName };
+};
+
 export const heroStage: StageHandler = async (context) => {
   const deps = stageDeps.current;
   const { run } = context;
@@ -696,9 +797,10 @@ export const heroStage: StageHandler = async (context) => {
   const targets: readonly ConceptId[] = request && !request.note?.trim() && noted.length > 0 ? noted : HERO_CONCEPTS;
 
   const missingFonts = await seedConceptKit(context, deps, repo, design, targets);
-  const skill = { skillId: DESIGN_SKILL, effort: "high" as const, claudeReadOnlyRoots: [skillFolder] };
+  const grant = skillGrant(context, "hero");
+  const skill = { skillId: DESIGN_SKILL, effort: "high" as const, claudeReadOnlyRoots: grant.roots() };
   const patterns = await libraryContextFor(HERO_KINDS);
-  await writeStrategy(context, deps, repo, design, generation, skill);
+  await writeStrategy(context, deps, repo, design, generation, skill, grant.folders);
 
   context.activity("Photographing current references for each composition");
   const wanted = design.assignments.filter((entry) => targets.includes(entry.concept)).flatMap((entry) => entry.composition.references);
@@ -712,7 +814,7 @@ export const heroStage: StageHandler = async (context) => {
   for (const [index, assignment] of design.assignments.entries()) {
     const { concept } = assignment;
     if (!targets.includes(concept)) continue;
-    const done = marker(`${concept}-r${context.revision}`);
+    const done = marker(`${concept}-r${context.revision}${boardTag(run)}`);
     // Done before a retry: its marker says who did it, so the summary stays true.
     const already = (await deps.readRepoFile(repo, done))?.trim();
     if (already) {
@@ -722,7 +824,7 @@ export const heroStage: StageHandler = async (context) => {
     const note = request?.conceptNotes?.[concept] ? [request.note, request.conceptNotes[concept]].filter(Boolean).join("\n\n") : context.changeRequest;
     const kit = { art: await conceptArt(repo, concept), missingFonts: missingFonts[concept] ?? [], references: references.filter((entry) => assignment.composition.references.some((target) => target.url === entry.url)).slice(0, 3) };
     const { worker } = await designJob(() =>
-      sideJob(context, deps, repo, conceptWorkers(context, run.workerPlan.hero, index), withPatterns(conceptBrief(run, assignment, design, kit, note), patterns), "execute", [`test -s design/${concept}/DESIGN.md && test -s design/${concept}/hero.html`], `rebuild/hero-r${context.revision}-${concept}`, `${concept} hero`, { ...skill, claudeReadOnlyRoots: [skillFolder, referencesDir()] }),
+      sideJob(context, deps, repo, conceptWorkers(context, run.workerPlan.hero, index), withSkills(withPatterns(conceptBrief(run, assignment, design, kit, note), patterns), grant.folders), "execute", [heroValidation(concept)], `rebuild/hero-r${context.revision}-${concept}`, `${concept} hero`, { ...skill, claudeReadOnlyRoots: grant.roots([referencesDir()]) }),
     );
     workerNames.add(worker.name);
     await deps.commitFiles(repo, { [done]: `${worker.name}\n` }, `${run.company}: ${concept} done`);
@@ -747,7 +849,7 @@ export const heroStage: StageHandler = async (context) => {
           const index = HERO_CONCEPTS.indexOf(result.concept);
           const audit = rendered.audits.find((entry) => entry.concept === result.concept);
           const notes = [first?.critiques.find((entry) => entry.concept === result.concept)?.notes ?? "", ...(audit && audit.failures.length > 0 ? ["Measured in a browser:", ...audit.failures.map((failure) => `- ${failure}`)] : [])].filter(Boolean).join("\n");
-          await sideJob(context, deps, repo, conceptWorkers(context, run.workerPlan.hero, index), heroRevisionBrief(run, design, [{ concept: result.concept, reason: result.reason, notes }], rendered.shots), "execute", [`test -s design/${result.concept}/hero.html`], `rebuild/hero-r${context.revision}-${result.concept}-auto`, `Automatic revision of ${result.concept}`, { ...skill, claudeReadOnlyRoots: [skillFolder, rendered.dir, referencesDir()] });
+          await sideJob(context, deps, repo, conceptWorkers(context, run.workerPlan.hero, index), withSkills(heroRevisionBrief(run, design, [{ concept: result.concept, reason: result.reason, notes }], rendered.shots), grant.folders), "execute", [heroValidation(result.concept)], `rebuild/hero-r${context.revision}-${result.concept}-auto`, `Automatic revision of ${result.concept}`, { ...skill, claudeReadOnlyRoots: grant.roots([rendered.dir]) });
           revised.add(result.concept);
         }
         await recordConcepts(context, deps, repo);
@@ -844,12 +946,14 @@ export const buildStage: StageHandler = async (context) => {
   const patterns = await libraryContextFor(BUILD_KINDS);
   const findings = await lastReviewFindings(context, deps, repo);
   const direction = approvedDirection(run);
+  const buildSkills = skillGrant(context, "build");
   const { job, worker } = await work(context, deps, run.workerPlan.build, () => ({
     project: run.workspaceSlug ?? "",
-    objective: withPatterns(buildBrief(run, run.heroChoice ?? "", context.changeRequest, findings, direction, approvedConcept(run).approved), patterns),
+    objective: withSkills(withPatterns(buildBrief(run, run.heroChoice ?? "", context.changeRequest, findings, direction, approvedConcept(run).approved), patterns), buildSkills.folders),
     repoPath: repo,
     modelRouteType: "execute",
     validationCommands: NEXT_VALIDATION,
+    claudeReadOnlyRoots: buildSkills.roots(),
   }));
   // The baseline is reviewed page by page, so every page is photographed top to bottom.
   const shots = await photographSite(context, deps, job, { fullPage: true, limit: BASELINE_PAGE_LIMIT });
@@ -901,7 +1005,8 @@ export function functionsSummary(
 export const functionsStage: StageHandler = async (context) => {
   const deps = stageDeps.current;
   const { run } = context;
-  if (run.requiredFunctions.length === 0) {
+  // Software is described in the owner's own words, so it has work to do with no feature ticked.
+  if (run.requiredFunctions.length === 0 && run.buildMode !== "software") {
     const id = await context.writeReport(FUNCTIONALITY_REPORT, "Functionality test report", wrapReport(run, "functionality test report", "No features were requested for this site, so nothing was built or tested in this stage."));
     return { summary: "No features were requested. Approve to move on.", artifactIds: [id] };
   }
@@ -909,12 +1014,14 @@ export const functionsStage: StageHandler = async (context) => {
   const repo = await repoFor(context, deps);
   const patterns = await libraryContextFor(FUNCTION_KINDS);
   const findings = await lastReviewFindings(context, deps, repo);
+  const fnSkills = skillGrant(context, "functions");
   const { job, worker } = await work(context, deps, run.workerPlan.functions, () => ({
     project: run.workspaceSlug ?? "",
-    objective: withPatterns(functionsBrief(run, context.changeRequest, findings, briefSettings(run.id)), patterns),
+    objective: withSkills(withPatterns(functionsBrief(run, context.changeRequest, findings, briefSettings(run.id)), patterns), fnSkills.folders),
     repoPath: repo,
     modelRouteType: "execute",
-    validationCommands: [...NEXT_VALIDATION, "npm test", `test -s ${functionalityFile(run)}`, `test -s ${GO_LIVE_FILE}`, `test -s ${INVENTORY_FILE}`],
+    validationCommands: [...NEXT_VALIDATION, "npm test", `test -s ${functionalityFile(run)}`, `test -s ${GO_LIVE_FILE}`, `test -s ${INVENTORY_FILE}`, ...(run.buildMode === "software" ? [`test -s ${SOFTWARE_SPEC_FILE}`] : [])],
+    claudeReadOnlyRoots: fnSkills.roots(),
   }));
   // The same visitor journeys the preview gets, on the built site before anyone approves it. Nothing is submitted.
   let journeys: QaResult | undefined;
@@ -954,10 +1061,14 @@ export const functionsStage: StageHandler = async (context) => {
     "",
   ].join("\n");
   const reportId = await context.writeReport(FUNCTIONALITY_REPORT, "Functionality test report", wrapReport(run, "functionality test report", report, { worker: worker.name, job: job.id, commit }));
+  // Software has no ticked features: its own requirements are the rows, and the spec is shown beside the report.
+  const spec = run.buildMode === "software" ? (await deps.readRepoFile(repo, SOFTWARE_SPEC_FILE))?.trim() : undefined;
+  const specId = spec ? await context.writeReport("software_spec", "Software spec", wrapReport(run, "software spec", spec, { worker: worker.name, job: job.id, commit })) : undefined;
   const review = await secondOpinion(context, deps, repo);
+  const tally = tallyFeatures(workerReport);
   return {
-    summary: functionsSummary(worker.name, run.requiredFunctions.length, tallyFeatures(workerReport), job.result?.tests ?? [], review?.said, (journeys as QaResult | undefined)?.checks.filter((check) => check.status === "fail").map((check) => check.check) ?? []),
-    artifactIds: [reportId, ...shots, ...(review ? [review.id] : [])],
+    summary: functionsSummary(worker.name, run.requiredFunctions.length || tally.pass + tally.fail + tally.blocked, tally, job.result?.tests ?? [], review?.said, (journeys as QaResult | undefined)?.checks.filter((check) => check.status === "fail").map((check) => check.check) ?? []),
+    artifactIds: [reportId, ...(specId ? [specId] : []), ...shots, ...(review ? [review.id] : [])],
     ref: commit,
     worker: worker.name,
     jobId: job.id,

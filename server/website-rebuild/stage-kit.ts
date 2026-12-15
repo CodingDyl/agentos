@@ -42,6 +42,8 @@ export interface RunnerDeps {
   /** Copies a file into the vault at a vault-relative path. */
   writeBinary?: (relativePath: string, sourceFile: string) => Promise<void>;
   /** Whether the run's skill may run. Asked before every stage. */
+  /** Attaches Taste Vault references to the workspace. Defaults to the real vault. */
+  attachReferences?: (slug: string, assetIds: readonly string[]) => Promise<string[]>;
   skillEnabled?: (skillId: string) => Promise<boolean>;
 }
 

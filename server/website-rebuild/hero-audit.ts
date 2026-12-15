@@ -29,6 +29,9 @@ export const SAME_HEADLINE = 0.6;
 /** Letters can touch an image on purpose. Past this share of the headline hidden, it stops being readable. */
 export const HEADLINE_COVERED = 0.2;
 
+/** A hero concept taller than this many screens has sections under it. Scroll held by a pinned hero does not count. */
+export const HERO_MAX_SCREENS = 2;
+
 /** Runs in the page, as a string so the compiler adds no helpers of its own to it. */
 const COLLECT = `(() => {
   const vw = innerWidth, vh = innerHeight;
@@ -95,6 +98,7 @@ const COLLECT = `(() => {
     h1,
     fonts: { loaded, headlineLoaded: Boolean(h1) && loaded.includes(h1.family), bodyLoaded: loaded.includes(familyOf(bodyEl)) },
     overflowX: document.documentElement.scrollWidth > vw + 2 && getComputedStyle(document.documentElement).overflowX !== "hidden" && getComputedStyle(document.body).overflowX !== "hidden",
+    screens: (document.documentElement.scrollHeight - [...document.querySelectorAll(".pin-spacer")].reduce((sum, el) => sum + parseFloat(getComputedStyle(el).paddingBottom || "0"), 0)) / vh,
     mediaCoverage: covered(media),
     media,
     canvasCoverage: covered(media.filter((m) => m.kind === "canvas")),
@@ -220,6 +224,7 @@ export function judgeConcepts(measured: readonly MeasuredConcept[], assignments:
     }
     if (desktop.headlineCovered >= HEADLINE_COVERED) failures.push(`Something covers ${Math.round(desktop.headlineCovered * 100)}% of the headline at 1440px wide, so it cannot be read.`);
     if (mobile && mobile.headlineCovered >= HEADLINE_COVERED) failures.push(`Something covers ${Math.round(mobile.headlineCovered * 100)}% of the headline at 390px wide, so it cannot be read.`);
+    if (desktop.screens > HERO_MAX_SCREENS) failures.push(`It is ${desktop.screens.toFixed(1)} screens tall, so it is a full page. Keep the navigation and the hero and remove everything below.`);
     if (!desktop.h1) failures.push("The page has no h1.");
     else if (!desktop.fonts.headlineLoaded) failures.push(`The headline renders in "${desktop.h1.family}", which the page did not load. Load the assigned face through fonts.css.`);
     if (!desktop.fonts.bodyLoaded) warnings.push("The body text renders in a face the page did not load.");

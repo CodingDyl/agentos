@@ -50,6 +50,8 @@ import { RepositoryActionSchema } from "../shared/repository-types";
 import { readGitGraph } from "./agentos/git-graph";
 import { reengineerRouter } from "./reengineer/routes";
 import { tasteRouter } from "./taste/routes";
+import { techStacksRouter } from "./tech-stacks/routes";
+import { projectStartRouter, workspaceStartRouter } from "./project-start/routes";
 import { startReengineerIngest } from "./reengineer/runs";
 import { videoIdeasRouter } from "./video-ideas/routes";
 import { startVideoIdeaSweep } from "./video-ideas/pipeline";
@@ -440,6 +442,10 @@ app.use("/api/site-requests", siteRequestRouter);
 /** A workspace's Dev tab: run the project's own dev server from inside AgentOS. */
 app.use("/api/projects/:slug/dev-server", devServerRouter);
 app.use("/api/projects/:slug/structure", structureRouter);
+/** How a project starts: new or imported, its kind and stack, then storyboards on the workspace's Start tab. */
+app.use("/api/projects/:slug/start", workspaceStartRouter);
+app.use("/api/project-start", projectStartRouter);
+app.use("/api/tech-stacks", techStacksRouter);
 /** A workspace's Ship tab: git, the dev server, deploys and a change list for coding agents. Its dev servers are the ones above. */
 app.use("/api/projects/:slug/ship", shipRouter);
 app.use("/api/skills", skillsRouter);

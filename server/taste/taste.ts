@@ -105,6 +105,32 @@ export async function updateTaste(id: string, patch: TastePatch): Promise<Design
   return updateAsset(id, patch);
 }
 
+/**
+ * Adds a workspace to each of these references' `attachedTo`. Unknown ids and
+ * assets that are not references are skipped, other attachments are kept, and
+ * no more than TASTE_JOB_CAP ids are taken (a job is only ever shown that many).
+ * Returns the ids that are now attached.
+ */
+export async function attachReferencesToWorkspace(slug: string, assetIds: readonly string[]): Promise<string[]> {
+  const attached: string[] = [];
+  for (const id of [...new Set(assetIds)].slice(0, TASTE_JOB_CAP)) {
+    const asset = await findStoredAsset(id);
+    if (asset?.type !== "reference") continue;
+    const current = asset.attachedTo ?? [];
+    if (!current.includes(slug)) await updateAsset(id, { attachedTo: [...current, slug] });
+    attached.push(id);
+  }
+  return attached;
+}
+
+/** Takes a workspace off these references. They stay in the vault and on any other workspace. */
+export async function detachReferencesFromWorkspace(slug: string, assetIds: readonly string[]): Promise<void> {
+  for (const id of new Set(assetIds)) {
+    const asset = await findStoredAsset(id);
+    if (asset?.type === "reference" && asset.attachedTo?.includes(slug)) await updateAsset(id, { attachedTo: asset.attachedTo.filter((entry) => entry !== slug) });
+  }
+}
+
 /** What a job in this workspace is shown: its attached image references, newest first, capped. */
 export async function tasteReferencesFor(slug: string): Promise<TasteReference[]> {
   return (await listStoredAssets())

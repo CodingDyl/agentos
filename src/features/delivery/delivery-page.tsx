@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Film } from "lucide-react";
 import { MOTION_WIZARD_STEP_LABEL } from "@shared/motion-design-types";
-import { REBUILD_STAGES, currentStage, type RebuildFunction, type RebuildRun, type RebuildStageId } from "@shared/website-rebuild-types";
+import { REBUILD_STAGES, currentStage, type RebuildRun, type RebuildStageId } from "@shared/website-rebuild-types";
 import type { DeliveryDecision, DeliveryState, DeliveryWorkspace } from "@shared/delivery-types";
 import { AppShell } from "@/components/os";
 import { PaperBackLink, PaperButton, PaperEmpty, PaperError, PaperLoading, PaperPageHeader, PaperSection, PaperStage, Tag } from "@/components/paper";
@@ -12,6 +12,8 @@ import { useDeliveryOverview, usePublishMotion, useRebuildForWorkspace, useStart
 import { RebuildView } from "@/features/rebuild/rebuild-page";
 import { RebuildBriefFields } from "@/features/rebuild/brief-fields";
 import { readBrief } from "@/features/rebuild/brief-model";
+import { planValues } from "@/features/rebuild/plan-model";
+import { usePlanForm } from "@/features/rebuild/use-plan-form";
 import { MotionDesignWizard } from "@/features/motion-design";
 import { useMotionForWorkspace } from "@/lib/agentos/motion-design";
 import { motionPassState } from "./motion-pass-state";
@@ -254,11 +256,12 @@ function MotionPassCard({ run, slug }: { run: RebuildRun; slug: string }) {
 function DeliveryStartForm({ slug, name }: { slug: string; name: string }) {
   const id = useId();
   const start = useStartDelivery();
-  const [functions, setFunctions] = useState<RebuildFunction[]>(["contact_form"]);
+  const { plan, setPlan, problem, check } = usePlanForm(id);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    start.mutate({ workspaceSlug: slug, ...readBrief(new FormData(event.currentTarget)), requiredFunctions: functions });
+    if (!check()) return;
+    start.mutate({ workspaceSlug: slug, ...readBrief(new FormData(event.currentTarget)), ...planValues(plan) });
   };
 
   return (
@@ -268,10 +271,10 @@ function DeliveryStartForm({ slug, name }: { slug: string; name: string }) {
           Build {name}'s website from scratch
         </h2>
         <p className="mt-1 max-w-[72ch] text-[14px] leading-5 text-paper-char">
-          Seven stages, from their current site to a private Vercel preview, all in this workspace. You approve the design, the copy and the features before anything moves on. Nothing is sent to the client.
+          From their current site to a private Vercel preview, all in this workspace. You approve the storyboard, the design, the copy and the features before anything moves on. Nothing is sent to the client.
         </p>
       </div>
-      <RebuildBriefFields id={id} defaults={{ websiteUrl: "", targetMarket: "" }} functions={functions} onFunctions={setFunctions} />
+      <RebuildBriefFields id={id} defaults={{ websiteUrl: "", targetMarket: "" }} plan={plan} onPlan={setPlan} problem={problem} />
       {start.error ? (
         <p role="alert" className="border border-paper-flame-deep p-3 text-[13px] text-paper-flame-deep">
           {start.error.message}

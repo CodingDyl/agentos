@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RebuildStageIdSchema, RebuildStageStatusSchema, RebuildStartSchema, ReviewVerdictSchema } from "./website-rebuild-types";
+import { RebuildStageIdSchema, RebuildStageStatusSchema, RebuildStartObjectSchema, ReviewVerdictSchema, SOFTWARE_BRIEF_ERROR, softwareHasBrief } from "./website-rebuild-types";
 import { WorkspaceTypeSchema } from "./workspace";
 
 /**
@@ -51,9 +51,10 @@ export const DeliveryOverviewSchema = z.object({
 export type DeliveryOverview = z.infer<typeof DeliveryOverviewSchema>;
 
 /** Starting a delivery from a workspace: the rebuild's brief, with the workspace standing in for the prospect. */
-export const DeliveryStartSchema = RebuildStartSchema.omit({ prospectId: true, company: true })
+export const DeliveryStartSchema = RebuildStartObjectSchema.omit({ prospectId: true, company: true })
   .extend({ workspaceSlug: z.string().trim().min(1).max(120) })
-  .strict();
+  .strict()
+  .refine(softwareHasBrief, SOFTWARE_BRIEF_ERROR);
 export type DeliveryStartInput = z.input<typeof DeliveryStartSchema>;
 export type DeliveryStart = z.output<typeof DeliveryStartSchema>;
 

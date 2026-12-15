@@ -412,6 +412,7 @@ export const CONNECTORS: readonly CatalogConnector[] = [
     capabilities: [
       { action: "embed", name: "Play videos in YouTube's embedded player", risk: "read", implementedBy: "src/features/learning/youtube-player.tsx" },
       { action: "import_video", name: "Save a video's title and channel (oEmbed)", risk: "read", implementedBy: "server/learning/youtube.ts" },
+      { action: "search", name: "Search videos for the tech stack finder", risk: "read", implementedBy: "server/tech-stacks/sources.ts" },
     ],
   },
   {

@@ -31,6 +31,7 @@ import { retrieveMemoryContext } from "../memory/retrieval";
 import { memoryService } from "../memory/service";
 import { mediaRoot, ORIGINALS } from "../designs/media";
 import { tasteReferencesFor } from "../taste/taste";
+import { projectBriefFor } from "../project-start/brief";
 import {
   beginAttempt,
   bridgeAttempt,
@@ -342,6 +343,7 @@ export async function startJob(
   // record. A library that cannot be read costs the job its inspiration, not
   // its run.
   const taste = request.project ? await tasteReferencesFor(request.project).catch(() => []) : [];
+  const projectBrief = request.project ? await projectBriefFor(request.project).catch(() => undefined) : undefined;
   const contextFiles = request.contextFiles
     ? await resolveContextFiles(request.contextFiles, {
         slug: request.project,
@@ -359,6 +361,7 @@ export async function startJob(
     // worker gets paths that exist, or none.
     contextFiles: taste.length > 0 ? [...new Set([...(contextFiles ?? []), ...taste.map((reference) => reference.path)])] : contextFiles,
     ...(taste.length > 0 ? { tasteReferences: taste } : {}),
+    ...(projectBrief ? { projectBrief } : {}),
     ...(taste.length > 0 && readOnlyRoots.length < 4 && !readOnlyRoots.includes(mediaFolder)
       ? { claudeReadOnlyRoots: [...readOnlyRoots, mediaFolder] }
       : {}),

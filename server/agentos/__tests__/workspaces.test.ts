@@ -89,8 +89,8 @@ describe("workspace tabs", () => {
 
     // Ship is the one module a custom list cannot drop.
     assert.deepEqual(tabs.primary, ["documents", "tasks", "ship"]);
-    // Every module but Website rebuild, Motion Design and Startup, which only a workspace with those ever shows.
-    assert.equal(tabs.primary.length + tabs.more.length, WORKSPACE_MODULES.length - 3);
+    // Every module but Website rebuild, Motion Design, Startup and Start, which only a workspace with those ever shows.
+    assert.equal(tabs.primary.length + tabs.more.length, WORKSPACE_MODULES.length - 4);
     assert.ok(![...tabs.primary, ...tabs.more].includes("rebuild"));
     assert.ok(![...tabs.primary, ...tabs.more].includes("motion"));
   });
@@ -98,9 +98,16 @@ describe("workspace tabs", () => {
   it("puts a client rebuild first, and only when the workspace has one", () => {
     const tabs = resolveWorkspaceTabs({ type: "client", hasRebuild: true });
     assert.equal(tabs.primary[0], "rebuild");
-    assert.equal(tabs.primary.length + tabs.more.length, WORKSPACE_MODULES.length - 2);
+    assert.equal(tabs.primary.length + tabs.more.length, WORKSPACE_MODULES.length - 3);
     // Configured modules still get it: the tab follows the rebuild, not the settings.
     assert.equal(resolveWorkspaceTabs({ type: "client", configured: ["tasks"], hasRebuild: true }).primary[0], "rebuild");
+  });
+
+  it("shows Start first for a project made from a kind and a stack, and nowhere else", () => {
+    const tabs = resolveWorkspaceTabs({ type: "product", configured: ["tasks"], hasStart: true });
+    assert.equal(tabs.primary[0], "start");
+    const without = resolveWorkspaceTabs({ type: "product" });
+    assert.ok(![...without.primary, ...without.more].includes("start"));
   });
 
   it("puts Motion Design first when the workspace has a run", () => {

@@ -89,6 +89,9 @@ const FEATURE_CHECKS: Record<RebuildFunction, { label: string; test: (pages: Map
       return isDemo(shop.html) ? { status: "pass", detail: "/shop answers 200 with the sample storefront, marked as demo. Checkout is not tried." } : { status: "pass", detail: "/shop answers 200. Checkout is not tried." };
     },
   },
+  // The admin portal sits behind a login, so a signed-out check cannot see it.
+  crm: { label: "CRM portal", test: () => ({ status: "blocked", detail: "Behind a login, so it is not checked automatically." }) },
+  quotes: { label: "Quotes", test: () => ({ status: "blocked", detail: "Behind a login, so it is not checked automatically." }) },
 };
 
 /** Whether a page shows a feature in demo mode: the badge text or the data-demo marker the brief asks for. */

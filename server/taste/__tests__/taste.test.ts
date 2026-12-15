@@ -142,3 +142,37 @@ describe("adding a URL", () => {
     }
   });
 });
+
+describe("attachReferencesToWorkspace", () => {
+  it("adds the workspace, keeps other attachments, and skips unknown ids and non-references", async () => {
+    await writeLibrary([
+      stored("a", { attachedTo: ["other"] }),
+      stored("b"),
+      stored("c", { type: "uploaded" }),
+    ]);
+
+    const attached = await taste.attachReferencesToWorkspace("demo", ["a", "a", "b", "c", "missing"]);
+    assert.deepEqual(attached, ["a", "b"]);
+
+    const assets = (await library.getLibrary()).assets;
+    assert.deepEqual(assets.find((asset) => asset.id === "a")?.attachedTo, ["other", "demo"]);
+    assert.deepEqual(assets.find((asset) => asset.id === "b")?.attachedTo, ["demo"]);
+    assert.deepEqual(assets.find((asset) => asset.id === "c")?.attachedTo, []);
+
+    // Doing it twice changes nothing.
+    await taste.attachReferencesToWorkspace("demo", ["a"]);
+    assert.deepEqual((await library.getLibrary()).assets.find((asset) => asset.id === "a")?.attachedTo, ["other", "demo"]);
+  });
+
+  it("detaches only the workspace named", async () => {
+    await writeLibrary([stored("a", { attachedTo: ["other", "demo"] })]);
+    await taste.detachReferencesFromWorkspace("demo", ["a", "missing"]);
+    assert.deepEqual((await library.getLibrary()).assets.find((asset) => asset.id === "a")?.attachedTo, ["other"]);
+  });
+
+  it("takes no more than the job cap", async () => {
+    await writeLibrary(Array.from({ length: taste.TASTE_JOB_CAP + 3 }, (_, i) => stored(`r${i}`)));
+    const ids = Array.from({ length: taste.TASTE_JOB_CAP + 3 }, (_, i) => `r${i}`);
+    assert.equal((await taste.attachReferencesToWorkspace("demo", ids)).length, taste.TASTE_JOB_CAP);
+  });
+});
