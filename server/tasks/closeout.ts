@@ -15,7 +15,7 @@ import { readStatus, writeStatus } from "../agentos/mutations/status";
 import { assertSlug } from "../agentos/mutations/tasks";
 import { uiStateDir } from "../agentos/session-store";
 import { applyCompletion, proposeCompletion } from "../agentos/task-completion";
-import { readTaskLink, saveTaskLink } from "../agentos/task-jobs";
+import { landedJobFor, readTaskLink, saveTaskLink } from "../agentos/task-jobs";
 import { findDuplicates } from "../memory/duplicate-detection";
 import { HUMAN } from "../memory/mutations";
 import { applyDecision, parseCloseoutLines, precheckDecision, toProposal } from "../memory/proposals";
@@ -120,7 +120,9 @@ export function buildCloseout(project: string, taskId: string, job: WorkerJob | 
 
 async function jobFor(project: string, taskId: string) {
   const link = await readTaskLink(project, taskId);
-  const job = link ? await readJob(link.jobId) : undefined;
+  // When the linked attempt did not land but a retry of the same job did, that
+  // landed job is the task's job.
+  const job = await landedJobFor(link ? await readJob(link.jobId) : undefined);
   return { link, job };
 }
 
@@ -217,7 +219,7 @@ export async function completeTaskWithCloseout(
   const ticked = await applyCompletion(project, taskId);
   if (!ticked.ok) throw new CloseoutError(ticked.error ?? "TASKS.md could not be updated.", 409);
   const completedAt = new Date().toISOString();
-  if (link) await saveTaskLink({ ...link, completedAt });
+  if (link) await saveTaskLink({ ...link, jobId: job?.id ?? link.jobId, completedAt });
 
   // 3. What the person chose to remember.
   const memoryOutcomes: MemoryOutcome[] = [];

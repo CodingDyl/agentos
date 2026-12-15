@@ -105,6 +105,26 @@ describe("worker job controls", () => {
     await settle(retried.id);
   });
 
+  it("moves the task link when a retry starts from an older attempt of the same job", async () => {
+    // E was retried as A, A as B, B as C; the link followed to C, which was cancelled.
+    await store.saveJob(job({ id: "job_famroot00000000", status: "failed" }));
+    await store.saveJob(job({ id: "job_fama0000000000", status: "failed", retryOf: "job_famroot00000000" }));
+    await store.saveJob(job({ id: "job_famb0000000000", status: "failed", retryOf: "job_fama0000000000" }));
+    await store.saveJob(job({ id: "job_famc0000000000", status: "cancelled", retryOf: "job_famb0000000000" }));
+    await store.saveJob(job({ id: "job_other00000000", status: "failed" }));
+    await taskJobs.saveTaskLink({ project: "pantry-pilot", taskId: "PP-016", jobId: "job_famc0000000000", delegatedAt: "2026-09-14T17:50:35.332Z" });
+    await taskJobs.saveTaskLink({ project: "pantry-pilot", taskId: "PP-017", jobId: "job_other00000000", delegatedAt: "2026-09-14T17:50:35.332Z" });
+
+    const { job: retried, error } = await manager.retryJob("job_famroot00000000");
+
+    assert.equal(error, undefined);
+    assert.ok(retried);
+    assert.equal(retried.retryOf, "job_famroot00000000");
+    assert.equal((await taskJobs.readTaskLink("pantry-pilot", "PP-016"))?.jobId, retried.id);
+    assert.equal((await taskJobs.readTaskLink("pantry-pilot", "PP-017"))?.jobId, "job_other00000000", "an unrelated task's link stays put");
+    await settle(retried.id);
+  });
+
   it("cancels a job that is in review and frees its task", async () => {
     const reviewing = job({ id: "job_reviewing00000", status: "reviewing" });
     await store.saveJob(reviewing);

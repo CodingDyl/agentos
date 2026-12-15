@@ -31,6 +31,28 @@ describe("namedFiles", () => {
     assert.deepEqual(hold.namedFiles("index.ts types.ts utils.ts README.md package.json package-lock.json ab.ts", [], files), []);
   });
 
+  it("does not count naming one file as naming its folder", () => {
+    assert.deepEqual(hold.namedFiles("Change src/lib/agentos/queries.ts", [], ["src/lib/agentos/traction.ts"]), []);
+    assert.deepEqual(hold.namedFiles("Touch src/features/agents/components/x.tsx", [], ["src/features/agents/panel.ts"]), []);
+  });
+
+  it("counts a folder named as the folder, in each spelling", () => {
+    const files = ["src/features/agents/panel.ts"];
+    for (const text of [
+      "Rework src/features/agents",
+      "Rework src/features/agents/ please",
+      "Rework src/features/agents/*",
+      "Rework src/features/agents/**",
+      "Rework src/features/agents.",
+      "Rework (src/features/agents), then stop",
+      "src/features/agents",
+    ]) {
+      assert.deepEqual(hold.namedFiles(text, [], files), files, text);
+    }
+    assert.deepEqual(hold.namedFiles("Rework src/features/agentsx", [], files), []);
+    assert.deepEqual(hold.namedFiles("Rework old/src/features/agents", [], files), []);
+  });
+
   it("matches a folder of three or more segments, not a shorter one", () => {
     assert.deepEqual(hold.namedFiles("Rework src/features/agents", [], ["src/features/agents/panel.ts", "src/features/x.ts"]), ["src/features/agents/panel.ts"]);
     assert.deepEqual(hold.namedFiles("Rework src/features", [], ["src/features/x.ts"]), []);
