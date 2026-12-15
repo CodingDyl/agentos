@@ -23,7 +23,7 @@ export function filterAgents(
 
 /** Newest first, by when the lesson was filed. Does not change the input. */
 export function sortLessonsNewestFirst(lessons: readonly AgentLesson[]): AgentLesson[] {
-  return [...lessons].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return [...lessons].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 }
 
 /** Lessons waiting for the owner's OK, and the approved ones, each newest first. */

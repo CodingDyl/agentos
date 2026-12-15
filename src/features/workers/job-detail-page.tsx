@@ -281,7 +281,7 @@ function JobDetail({ job, events }: JobDetailProps) {
           <TextResultStation job={job} />
         ) : null
       ) : hasReviewableWork(job.status) ? (
-        <ReviewStation job={job} />
+        <ReviewStation key={job.id} job={job} />
       ) : null}
 
       {job.status === "completed" && !isTextResultJob(job) ? <CompletedNotice job={job} /> : null}
@@ -828,12 +828,12 @@ function ReviewStation({ job }: { job: WorkerJob }) {
               value={feedback}
               onChange={(event) => setFeedback(event.target.value)}
               rows={3}
-              maxLength={600}
+              disabled={busy}
               aria-describedby={`${feedbackId}-hint`}
               className="os-focus-ring mt-2 w-full resize-y rounded-md border border-os-border bg-transparent px-3 py-2.5 text-[14px] leading-6 text-foreground placeholder:text-os-subtle"
             />
             <p id={`${feedbackId}-hint`} className="mt-1.5 text-[13px] leading-5 text-os-subtle">
-              Say why, not just what. The reason is saved as a lesson for this specialist once you approve it on their page.
+              Say why, not just what. The reason is saved as a lesson for this specialist once you approve it on their page. Reasons under 10 characters are not saved as a lesson, and those over 600 are cut short.
             </p>
           </div>
         ) : null}

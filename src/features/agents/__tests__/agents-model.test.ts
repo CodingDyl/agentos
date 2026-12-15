@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { AgentLesson, AgentSummary } from "@shared/agent-types";
+import { AgentLessonDeleteResponseSchema, AgentLessonResponseSchema, type AgentLesson, type AgentSummary } from "@shared/agent-types";
 import { csv, filterAgents, jobsLabel, parseCsv, sortLessonsNewestFirst, splitLessons } from "../agents-model";
 
 function agent(partial: Partial<AgentSummary> & Pick<AgentSummary, "id" | "name">): AgentSummary {
@@ -76,6 +76,26 @@ describe("splitLessons", () => {
   it("handles no lessons", () => {
     assert.deepEqual(splitLessons([]), { proposed: [], active: [] });
     assert.deepEqual(sortLessonsNewestFirst([]), []);
+  });
+});
+
+describe("lesson response shapes", () => {
+  // Mirrors what server/agents/routes.ts sends for PATCH and DELETE.
+  it("parses the PATCH response", () => {
+    const lesson = {
+      id: "l1",
+      text: "Keep commits small, because review is slow.",
+      status: "active",
+      sourceType: "manual",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    assert.equal(AgentLessonResponseSchema.safeParse({ lesson }).success, true);
+    assert.equal(AgentLessonResponseSchema.safeParse({ agent: {} }).success, false);
+  });
+
+  it("parses the DELETE response", () => {
+    assert.equal(AgentLessonDeleteResponseSchema.safeParse({ ok: true }).success, true);
+    assert.equal(AgentLessonDeleteResponseSchema.safeParse({}).success, false);
   });
 });
 

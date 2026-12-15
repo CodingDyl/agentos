@@ -1009,7 +1009,7 @@ export function deleteAgentLesson(agentId: string, lessonId: string): Promise<{ 
   );
 }
 
-export function getWorkerJobs():Promise<{ jobs: WorkerJob[] }> {
+export function getWorkerJobs(): Promise<{ jobs: WorkerJob[] }> {
   return readVault("/api/worker-jobs", (value) =>
     WorkerJobsResponseSchema.safeParse(value),
   );
