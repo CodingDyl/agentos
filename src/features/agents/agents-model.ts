@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@shared/agent-types";
+import type { AgentLesson, AgentSummary } from "@shared/agent-types";
 
 export type AgentStatusFilter = "all" | "busy" | "idle";
 
@@ -19,6 +19,20 @@ export function filterAgents(
     return [agent.name, agent.role, agent.mission, agent.id, ...agent.keywords, ...agent.linkedWorkspaces]
       .some((value) => value.toLowerCase().includes(needle));
   });
+}
+
+/** Newest first, by when the lesson was filed. Does not change the input. */
+export function sortLessonsNewestFirst(lessons: readonly AgentLesson[]): AgentLesson[] {
+  return [...lessons].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+}
+
+/** Lessons waiting for the owner's OK, and the approved ones, each newest first. */
+export function splitLessons(lessons: readonly AgentLesson[]): { proposed: AgentLesson[]; active: AgentLesson[] } {
+  const sorted = sortLessonsNewestFirst(lessons);
+  return {
+    proposed: sorted.filter((lesson) => lesson.status === "proposed"),
+    active: sorted.filter((lesson) => lesson.status === "active"),
+  };
 }
 
 export function parseCsv(value: string): string[] {

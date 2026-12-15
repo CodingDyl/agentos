@@ -281,7 +281,7 @@ function JobDetail({ job, events }: JobDetailProps) {
           <TextResultStation job={job} />
         ) : null
       ) : hasReviewableWork(job.status) ? (
-        <ReviewStation job={job} />
+        <ReviewStation key={job.id} job={job} />
       ) : null}
 
       {job.status === "completed" && !isTextResultJob(job) ? <CompletedNotice job={job} /> : null}
@@ -579,6 +579,11 @@ function ReviewStation({ job }: { job: WorkerJob }) {
     visual.current?.scrollIntoView({ behavior: "auto", block: "start" });
   }, [hash]);
 
+  // One optional "what was wrong, and why?" box, sent as the send-back note or
+  // the reject reason, and cleared once either goes through.
+  const [feedback, setFeedback] = useState("");
+  const feedbackId = `${job.id}-feedback`;
+
   const review = useReviewWorkerJob();
   const revise = useReviseWorkerJob();
   const approve = useApproveWorkerJob();
@@ -813,6 +818,26 @@ function ReviewStation({ job }: { job: WorkerJob }) {
           </p>
         ) : null}
 
+        {job.status !== "rejected" ? (
+          <div className="mt-6 max-w-[72ch]">
+            <label htmlFor={feedbackId} className="block text-[13px] font-medium leading-5 text-foreground">
+              What was wrong, and why?
+            </label>
+            <textarea
+              id={feedbackId}
+              value={feedback}
+              onChange={(event) => setFeedback(event.target.value)}
+              rows={3}
+              disabled={busy}
+              aria-describedby={`${feedbackId}-hint`}
+              className="os-focus-ring mt-2 w-full resize-y rounded-md border border-os-border bg-transparent px-3 py-2.5 text-[14px] leading-6 text-foreground placeholder:text-os-subtle"
+            />
+            <p id={`${feedbackId}-hint`} className="mt-1.5 text-[13px] leading-5 text-os-subtle">
+              Say why, not just what. The reason is saved as a lesson for this specialist once you approve it on their page. Reasons under 10 characters are not saved as a lesson, and those over 600 are cut short.
+            </p>
+          </div>
+        ) : null}
+
         <div className="mt-6 flex flex-wrap items-center gap-2">
           {job.status === "rejected" ? (
             <>
@@ -856,7 +881,12 @@ function ReviewStation({ job }: { job: WorkerJob }) {
                   variant="primary"
                   icon={ArrowRight}
                   disabled={busy}
-                  onClick={() => revise.mutate(job.id)}
+                  onClick={() =>
+                    revise.mutate(
+                      { id: job.id, note: feedback.trim() || undefined },
+                      { onSuccess: () => setFeedback("") },
+                    )
+                  }
                   loading={revise.isPending}
                   loadingLabel="Sending"
                 >
@@ -877,7 +907,12 @@ function ReviewStation({ job }: { job: WorkerJob }) {
               <CommandButton
                 variant="quiet"
                 disabled={busy}
-                onClick={() => reject.mutate({ id: job.id })}
+                onClick={() =>
+                  reject.mutate(
+                    { id: job.id, reason: feedback.trim() || undefined },
+                    { onSuccess: () => setFeedback("") },
+                  )
+                }
                 loading={reject.isPending}
                 loadingLabel="Rejecting"
               >

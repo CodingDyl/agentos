@@ -32,6 +32,9 @@ export type AgentSchedule = z.infer<typeof AgentScheduleSchema>;
 export const AgentModelRoutesSchema = ModelRoutingTableSchema.partial();
 export type AgentModelRoutes = z.infer<typeof AgentModelRoutesSchema>;
 
+export const LESSON_TEXT_MIN = 10;
+export const LESSON_TEXT_MAX = 600;
+
 export const AgentLessonStatusSchema = z.enum(["proposed", "active"]);
 export type AgentLessonStatus = z.infer<typeof AgentLessonStatusSchema>;
 
@@ -43,7 +46,7 @@ export type AgentLessonStatus = z.infer<typeof AgentLessonStatusSchema>;
  */
 export const AgentLessonSchema = z.object({
   id: z.string().min(1).max(80),
-  text: z.string().trim().min(10).max(600),
+  text: z.string().trim().min(LESSON_TEXT_MIN).max(LESSON_TEXT_MAX),
   status: AgentLessonStatusSchema,
   sourceJobId: z.string().min(1).max(120).optional(),
   sourceType: z.enum(["job-rejected", "job-revision", "visual-revision", "manual"]).default("manual"),
@@ -53,10 +56,15 @@ export const AgentLessonSchema = z.object({
 export type AgentLesson = z.infer<typeof AgentLessonSchema>;
 
 export const AgentLessonPatchSchema = z.object({
-  text: z.string().trim().min(10).max(600).optional(),
+  text: z.string().trim().min(LESSON_TEXT_MIN).max(LESSON_TEXT_MAX).optional(),
   status: z.literal("active").optional(),
 });
 export type AgentLessonPatch = z.infer<typeof AgentLessonPatchSchema>;
+
+/** What `PATCH /api/agents/:id/lessons/:lessonId` returns. */
+export const AgentLessonResponseSchema = z.object({ lesson: AgentLessonSchema });
+/** What `DELETE /api/agents/:id/lessons/:lessonId` returns. */
+export const AgentLessonDeleteResponseSchema = z.object({ ok: z.literal(true) });
 
 export const AgentRecordSchema = z.object({
   id: AgentIdSchema,

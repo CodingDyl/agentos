@@ -188,6 +188,8 @@ import {
   getAgents,
   getAgent,
   patchAgent,
+  updateAgentLesson,
+  deleteAgentLesson,
   completeTask,
   finaliseDesignReview,
   generateDesigns,
@@ -228,7 +230,7 @@ import {
   verifyWorkerJobVisually,
 } from "./client";
 import type { WorkerJobRequest, WorkerJobStatus } from "@shared/worker-types";
-import type { AgentPatch } from "@shared/agent-types";
+import type { AgentLessonPatch, AgentPatch } from "@shared/agent-types";
 import type { RoutingMode } from "@shared/route-policy-types";
 import type { MilestoneTaskApproval, TaskDelegationApproval } from "@shared/delegation-types";
 
@@ -1165,6 +1167,37 @@ export function usePatchAgent(id: string) {
   });
 }
 
+export function useUpdateAgentLesson(agentId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ lessonId, patch }: { lessonId: string; patch: AgentLessonPatch }) => updateAgentLesson(agentId, lessonId, patch),
+    // Returned so the mutation stays pending until the refetch lands.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: agentosKeys.agents() }),
+        queryClient.invalidateQueries({ queryKey: agentosKeys.agent(agentId) }),
+      ]),
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
+export function useDeleteAgentLesson(agentId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (lessonId: string) => deleteAgentLesson(agentId, lessonId),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: agentosKeys.agents() }),
+        queryClient.invalidateQueries({ queryKey: agentosKeys.agent(agentId) }),
+      ]),
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
 /**
  * Delegated jobs, newest first.
  *
@@ -1248,13 +1281,14 @@ export function useRefreshWorkerJob() {
 function useJobRefresh() {
   const queryClient = useQueryClient();
 
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: agentosKeys.workerJobs() });
-    void queryClient.invalidateQueries({
-      predicate: (query) => query.queryKey[1] === "worker-job",
-    });
-    void queryClient.invalidateQueries({ queryKey: agentosKeys.missionControl() });
-  };
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: agentosKeys.workerJobs() }),
+      queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey[1] === "worker-job",
+      }),
+      queryClient.invalidateQueries({ queryKey: agentosKeys.missionControl() }),
+    ]);
 }
 
 /** Whether concepts can be generated at all. Fails closed. */
@@ -1679,12 +1713,18 @@ export function useReviewWorkerJob() {
 
 export function useReviseWorkerJob() {
   const refresh = useJobRefresh();
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (input: string | { id: string; note?: string }) =>
       typeof input === "string" ? reviseWorkerJob(input) : reviseWorkerJob(input.id, input.note),
     // Settled, not just success: a refused action (the job moved on) must show where it is now.
-    onSettled: refresh,
+    onSettled: () => {
+      // A reason becomes a proposed lesson on the specialist's page.
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.agents() });
+      // Returned, so the mutation stays pending until the job refetch lands.
+      return refresh();
+    },
     networkMode: "always",
     retry: 0,
   });
@@ -1749,12 +1789,18 @@ export function useApproveWorkerJob() {
 
 export function useRejectWorkerJob() {
   const refresh = useJobRefresh();
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
       rejectWorkerJob(id, reason),
     // Settled, not just success: a refused action (the job moved on) must show where it is now.
-    onSettled: refresh,
+    onSettled: () => {
+      // A reason becomes a proposed lesson on the specialist's page.
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.agents() });
+      // Returned, so the mutation stays pending until the job refetch lands.
+      return refresh();
+    },
     networkMode: "always",
     retry: 0,
   });
