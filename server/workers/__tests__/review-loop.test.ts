@@ -136,6 +136,33 @@ describe("sending work back", () => {
     assert.match(result.error ?? "", /sent back 2 times and still open/);
   });
 
+  it("puts the owner's note in the revision brief, and sends nothing extra without one", async () => {
+    const { registerWorker } = await import("../registry");
+    const { mockWorker } = await import("../providers/mock-worker");
+    const briefs: string[] = [];
+    registerWorker({
+      ...mockWorker,
+      start: async (_job, context) => {
+        briefs.push(context.contextPacket);
+        return { summary: "done", changedFiles: [], tests: [] };
+      },
+    });
+
+    await job("job_note00000000000000", reviewOf(1, [issue("Hero overlaps nav")]));
+    const withNote = await review.requestRevision("job_note00000000000000", "  Keep the totals in cents, the invoice export reads them.  ");
+    assert.equal(withNote.ok, true);
+
+    await job("job_nonote000000000000", reviewOf(1, [issue("Hero overlaps nav")]));
+    const without = await review.requestRevision("job_nonote000000000000");
+    assert.equal(without.ok, true);
+
+    for (let wait = 0; wait < 50 && briefs.length < 2; wait++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(briefs.length, 2);
+    assert.match(briefs[0], /\[owner\] What was wrong, and why: Keep the totals in cents, the invoice export reads them\./);
+    assert.match(briefs[0], /Hero overlaps nav/);
+    assert.doesNotMatch(briefs[1], /\[owner\]/);
+  });
+
   it("a finding sent back once can still be sent again", async () => {
     await job("job_once0000000000000", reviewOf(2, [issue("Still open: Hero overlaps nav")]), [reviewOf(1, [issue("Hero overlaps nav")])]);
     assert.equal(review.stuckIssues((await store.readJob("job_once0000000000000"))!).size, 0);

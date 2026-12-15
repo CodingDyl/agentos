@@ -452,7 +452,7 @@ async function runReview(jobId: string): Promise<ActionResult> {
  * rather than starting again — and so what gets re-reviewed is the same body of
  * work, one revision on.
  */
-export async function requestRevision(jobId: string): Promise<ActionResult> {
+export async function requestRevision(jobId: string, ownerNote?: string): Promise<ActionResult> {
   const job = await readJob(jobId);
   if (!job) return { ok: false, error: "There is no such job." };
 
@@ -486,6 +486,9 @@ export async function requestRevision(jobId: string): Promise<ActionResult> {
       .filter(Boolean)
       .join("\n   "),
   );
+
+  const note = ownerNote?.trim().slice(0, 1000);
+  if (note) findings.push(`[owner] What was wrong, and why: ${note}`);
 
   // A revision on a base the branch has moved past fixes old code: bring it up to date first.
   let current = job;
