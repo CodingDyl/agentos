@@ -1,7 +1,34 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AgentLessonDeleteResponseSchema, AgentLessonResponseSchema, type AgentLesson, type AgentSummary } from "@shared/agent-types";
-import { csv, filterAgents, jobsLabel, parseCsv, sortLessonsNewestFirst, splitLessons } from "../agents-model";
+import { csv, filterAgents, firstTimePercent, jobsLabel, parseCsv, sortLessonsNewestFirst, splitLessons, trustLabel } from "../agents-model";
+
+describe("firstTimePercent", () => {
+  it("is null with nothing decided and a rounded share otherwise", () => {
+    assert.equal(firstTimePercent({ decided: 0, approvedFirstTime: 0, sentBack: 0, rejected: 0, window: 20 }), null);
+    assert.equal(firstTimePercent({ decided: 3, approvedFirstTime: 2, sentBack: 1, rejected: 0, window: 20 }), 67);
+  });
+});
+
+describe("trustLabel", () => {
+  it("says so when nothing has been decided", () => {
+    assert.equal(trustLabel({ decided: 0, approvedFirstTime: 0, sentBack: 0, rejected: 0, window: 20 }), "No decided jobs yet.");
+  });
+
+  it("builds the sentence", () => {
+    assert.equal(
+      trustLabel({ decided: 20, approvedFirstTime: 18, sentBack: 2, rejected: 0, window: 20 }),
+      "Approved first time: 18 of the last 20 decided jobs · 2 sent back · 0 rejected",
+    );
+  });
+
+  it("handles a single decided job", () => {
+    assert.equal(
+      trustLabel({ decided: 1, approvedFirstTime: 1, sentBack: 0, rejected: 0, window: 20 }),
+      "Approved first time: 1 of 1 decided job · 0 sent back · 0 rejected",
+    );
+  });
+});
 
 function agent(partial: Partial<AgentSummary> & Pick<AgentSummary, "id" | "name">): AgentSummary {
   return {
