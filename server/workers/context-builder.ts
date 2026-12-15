@@ -160,6 +160,7 @@ export function buildContextPacket(job: WorkerJob): string {
       : undefined,
     section("\nDesired outcome:", job.desiredOutcome),
     section("\nScope:", job.scope),
+    section("\nProject start:", job.projectBrief),
     section("\nReference links:", list(job.referenceLinks)),
     section("\nTaste references:", tasteSection(job)),
     // Inline material for text tasks. Without it, a fallback worker would be

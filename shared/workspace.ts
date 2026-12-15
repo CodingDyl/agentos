@@ -41,6 +41,7 @@ export const WorkspaceModuleSchema = z.enum([
   "structure",
   "startup",
   "ship",
+  "start",
 ]);
 
 export type WorkspaceType = z.infer<typeof WorkspaceTypeSchema>;
@@ -104,6 +105,7 @@ export const WORKSPACE_MODULE_LABELS: Record<WorkspaceModule, string> = {
   structure: "Structure",
   startup: "Startup",
   ship: "Ship",
+  start: "Start",
 };
 
 /** The label a module's tab carries in a workspace of this type. */
@@ -171,6 +173,8 @@ export function resolveWorkspaceTabs(input: {
   /** A Motion Design run earns its tab the same way a rebuild does. */
   hasMotion?: boolean;
   hasStartup?: boolean;
+  /** A project created from a kind and a stack keeps its Start tab: the stack, references and storyboards. */
+  hasStart?: boolean;
 }): WorkspaceTabs {
   const configured = input.configured && input.configured.length > 0 ? input.configured : undefined;
   const primary = [...(configured ?? DEFAULT_WORKSPACE_MODULES[input.type])];
@@ -204,6 +208,7 @@ export function resolveWorkspaceTabs(input: {
   if (input.hasMotion && !primary.includes("motion")) primary.unshift("motion");
   // A workspace that graduated from a venture leads with where it came from.
   if (input.hasStartup && !primary.includes("startup")) primary.unshift("startup");
+  if (input.hasStart && !primary.includes("start")) primary.unshift("start");
   // Every workspace can finish a generated project here — a Motion Design
   // site, a rebuild — so Ship is never left under More or
   // dropped by a custom module list. It follows the run that produced the code.
@@ -215,13 +220,13 @@ export function resolveWorkspaceTabs(input: {
   // Without a rebuild or Motion Design run there is nothing to show, so those
   // tabs are not offered under More either.
   const withoutEmpty = primary.filter(
-    (module) => (module !== "rebuild" || input.hasRebuild) && (module !== "motion" || input.hasMotion) && (module !== "startup" || input.hasStartup),
+    (module) => (module !== "rebuild" || input.hasRebuild) && (module !== "motion" || input.hasMotion) && (module !== "startup" || input.hasStartup) && (module !== "start" || input.hasStart),
   );
 
   const unique = withoutEmpty.filter((module, index) => withoutEmpty.indexOf(module) === index);
   const more = WORKSPACE_MODULES.filter(
     (module) =>
-      !unique.includes(module) && (module !== "rebuild" || input.hasRebuild) && (module !== "motion" || input.hasMotion) && (module !== "startup" || input.hasStartup),
+      !unique.includes(module) && (module !== "rebuild" || input.hasRebuild) && (module !== "motion" || input.hasMotion) && (module !== "startup" || input.hasStartup) && (module !== "start" || input.hasStart),
   );
 
   return { primary: unique, more };

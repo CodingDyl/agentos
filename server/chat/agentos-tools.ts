@@ -154,7 +154,7 @@ function mailRow(thread: MailThread) {
 
 /** Every area of the AgentOS API, as `server/index.ts` mounts them under `/api/`. A test keeps this in step. */
 export const AGENTOS_API_AREAS =
-  "activity agent agents ai-stack automations backups budgets business calendar capture chat cleanup compass composio connectors dashboard databases delivery designs documents evals finance focus friction health hermes knowledge learning mail memory mission-control model-routing motion-design operations operator outcomes outreach projects rebuilds reengineer route-policy routines search site-requests skills spotify startups subscriptions taste today traction usage validation vercel video-ideas voice worker-jobs worker-routing workers".split(
+  "activity agent agents ai-stack automations backups budgets business calendar capture chat cleanup compass composio connectors dashboard databases delivery designs documents evals finance focus friction health hermes knowledge learning mail memory mission-control model-routing motion-design operations operator outcomes outreach project-start projects rebuilds reengineer route-policy routines search site-requests skills spotify startups subscriptions taste tech-stacks today traction usage validation vercel video-ideas voice worker-jobs worker-routing workers".split(
     " ",
   );
 

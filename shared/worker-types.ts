@@ -452,6 +452,8 @@ export const WorkerJobSchema = WorkerJobRequestSchema.extend({
    * created. Fixed at birth like `memoryContext`; a retry looks again.
    */
   tasteReferences: z.array(TasteReferenceSchema).optional(),
+  /** The workspace's kind, stack and approved storyboard when the job was created. Fixed at birth, like the two above. */
+  projectBrief: z.string().optional(),
   /**
    * A file-bridge job's task, exported notes and import state. Its presence
    * with no `importedAt` means the job is parked on the SSD awaiting a manual

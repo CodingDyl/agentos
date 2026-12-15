@@ -7,16 +7,19 @@ import { planEnvironment } from "../designs/motion";
  * One question to Claude Code, one answer back: `claude -p`, no tools, on the
  * Max plan (the API key is stripped from the environment so it never bills).
  * The prompt goes in on stdin, so a long transcript never hits argv limits.
+ *
+ * `readFolder` is the one exception to "no tools": Claude may read files, and
+ * it starts in that folder. Give it a folder holding only what it should see.
  */
-export async function runClaudePrint(prompt: string, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string> {
+export async function runClaudePrint(prompt: string, options: { timeoutMs?: number; signal?: AbortSignal; readFolder?: string } = {}): Promise<string> {
   const binary = await findOnPath("claude");
   if (!binary) throw new Error("Claude Code (`claude`) is not installed.");
 
   return new Promise<string>((resolve, reject) => {
     const child = spawn(
       binary,
-      ["-p", "--output-format", "text", "--setting-sources", "project", "--strict-mcp-config", "--tools", ""],
-      { cwd: os.tmpdir(), env: planEnvironment(), stdio: ["pipe", "pipe", "pipe"] },
+      ["-p", "--output-format", "text", "--setting-sources", "project", "--strict-mcp-config", "--tools", options.readFolder ? "Read" : ""],
+      { cwd: options.readFolder ?? os.tmpdir(), env: planEnvironment(), stdio: ["pipe", "pipe", "pipe"] },
     );
     let stdout = "";
     let stderr = "";

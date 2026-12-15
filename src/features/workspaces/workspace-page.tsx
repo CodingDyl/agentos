@@ -47,6 +47,8 @@ import { useMotionForWorkspace } from "@/lib/agentos/motion-design";
 import { DevServerTab } from "@/features/dev-server";
 import { StartupTab } from "@/features/startups";
 import { useVentureForWorkspace } from "@/lib/agentos/startups";
+import { StartTab } from "@/features/project-start";
+import { useProjectStart } from "@/lib/agentos/project-start";
 import { SiteTab } from "@/features/site";
 import { ShipPanel } from "@/features/ship";
 import { stateLabel } from "@/features/projects/projects-model";
@@ -79,7 +81,7 @@ type WorkspaceTab = "overview" | WorkspaceModule;
 const TAB_ALIASES: Record<string, WorkspaceTab> = { designs: "creative", milestones: "roadmap" };
 
 /** Tabs drawn with the paper primitives; the rest use the os ones. */
-const PAPER_TABS: ReadonlySet<WorkspaceTab> = new Set(["overview", "clients", "database", "rebuild", "site", "motion", "dev", "structure", "startup", "ship"]);
+const PAPER_TABS: ReadonlySet<WorkspaceTab> = new Set(["overview", "clients", "database", "rebuild", "site", "motion", "dev", "structure", "startup", "ship", "start"]);
 
 function readTab(value: string | null): WorkspaceTab {
   if (!value) return "overview";
@@ -100,6 +102,7 @@ export function WorkspacePage() {
   const motion = useMotionForWorkspace(slug);
   // A workspace that graduated from a venture keeps its MVP contract in view.
   const venture = useVentureForWorkspace(slug);
+  const projectStart = useProjectStart(slug);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = readTab(searchParams.get("tab"));
@@ -186,6 +189,7 @@ export function WorkspacePage() {
         hasRebuild: Boolean(rebuild.data),
         hasMotion: Boolean(motion.data),
         hasStartup: Boolean(venture.data),
+        hasStart: Boolean(projectStart.data?.start),
         hasSite: Boolean(project.configuration.vercelProjectId),
       })
     : { primary: [], more: [] };
@@ -339,6 +343,8 @@ function WorkspacePanel({
       return <WorkspaceMotionTab slug={project.slug} />;
     case "startup":
       return <StartupTab workspace={project.slug} />;
+    case "start":
+      return <StartTab slug={project.slug} />;
     case "dev":
       return <DevServerTab slug={project.slug} />;
     case "structure":

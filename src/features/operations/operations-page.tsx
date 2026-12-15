@@ -4,6 +4,7 @@ import { AppShell, PageLoader } from "@/components/os";
 import { useNavigationItems } from "@/config/use-navigation";
 import { useOperations } from "@/lib/agentos/queries";
 import { SpecialistsTab } from "@/features/agents";
+import { TechStacksTab } from "@/features/tech-stacks";
 import { AgentsTab } from "./agents-tab";
 import { AiStackTab } from "./ai-stack-tab";
 import { AutomationsTab } from "./automations-tab";
@@ -42,7 +43,7 @@ import { UsageTab } from "./usage-tab";
  * screen record what the operator already pays and has already decided.
  */
 
-type Tab = "outcomes" | "usage" | "stack" | "agents" | "specialists" | "models" | "projects" | "money" | "automations" | "system" | "friction";
+type Tab = "outcomes" | "usage" | "stack" | "agents" | "specialists" | "models" | "projects" | "money" | "automations" | "system" | "friction" | "stacks";
 
 const TABS = [
   { value: "outcomes" as const, label: "Outcomes" },
@@ -50,6 +51,7 @@ const TABS = [
   { value: "agents" as const, label: "Agents" },
   { value: "specialists" as const, label: "Specialists" },
   { value: "stack" as const, label: "AI Stack" },
+  { value: "stacks" as const, label: "Tech stacks" },
   { value: "models" as const, label: "Models" },
   { value: "projects" as const, label: "Workspaces" },
   { value: "money" as const, label: "Subscriptions & budgets" },
@@ -192,6 +194,7 @@ function Operations({
         {tab === "outcomes" ? <OutcomesTab /> : null}
         {tab === "usage" ? <UsageTab data={data} /> : null}
         {tab === "stack" ? <AiStackTab data={data} /> : null}
+        {tab === "stacks" ? <TechStacksTab /> : null}
         {tab === "agents" ? <AgentsTab data={data} /> : null}
         {tab === "specialists" ? <SpecialistsTab /> : null}
         {tab === "models" ? <Breakdown rows={data.models} label="By model" empty="No run has reported which model it used." /> : null}
