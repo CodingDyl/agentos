@@ -1012,6 +1012,16 @@ async function settleTask(job: WorkerJob): Promise<void> {
   await releaseQueuedTask(job);
 }
 
+/** Imported when needed: the overlap module imports this one. */
+async function refreshOthersAfterLanding(landed: WorkerJob): Promise<void> {
+  try {
+    const { refreshOverlappingJobs } = await import("./overlap");
+    await refreshOverlappingJobs(landed);
+  } catch (error) {
+    console.error("[agentos] could not refresh the jobs that overlap a landed job:", error);
+  }
+}
+
 async function releaseQueuedTask(job: WorkerJob): Promise<void> {
   try {
     const { releaseNextTask } = await import("../agentos/milestone-queue");
@@ -1282,6 +1292,11 @@ async function integrate(job: WorkerJob, aroundLocalChanges = false): Promise<Ac
   await record(job.id, "job.completed", "Integrated and validated");
 
   await settleTask(job);
+
+  // Other waiting jobs that change the same files are brought up to date now,
+  // while the owner is still here, instead of clashing later. Not awaited: the
+  // approval does not wait on other jobs' merges and validation.
+  void refreshOthersAfterLanding(job);
 
   // Filed under AgentOS, not the worker: the worker's part ended long before
   // this, and a timeline that credited the integration to it would blur the

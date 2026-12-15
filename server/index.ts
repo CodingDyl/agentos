@@ -301,6 +301,7 @@ import {
   requestVisualRevision,
   reviewJob,
 } from "./workers/review";
+import { jobOverlaps } from "./workers/overlap";
 import {
   readVerification,
   readVerificationHistory,
@@ -2721,6 +2722,23 @@ app.get("/api/worker-jobs/:id/diff", async (request, response) => {
   } catch (error) {
     console.error("[agentos] worker diff failed:", error);
     response.status(500).json({ error: "Unable to read that diff" });
+  }
+});
+
+/** Other waiting jobs that change some of the same files as this one. Read only. */
+app.get("/api/worker-jobs/:id/overlaps", async (request, response) => {
+  const job = await readJob(request.params.id);
+
+  if (!job) {
+    response.status(404).json({ error: "Unknown job" });
+    return;
+  }
+
+  try {
+    response.json({ overlaps: await jobOverlaps(job.id) });
+  } catch (error) {
+    console.error("[agentos] overlap check failed:", error);
+    response.status(500).json({ error: "Unable to check that job" });
   }
 });
 

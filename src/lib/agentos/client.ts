@@ -119,6 +119,7 @@ import {
 } from "@shared/visual-verification-types";
 import {
   IntegrationBlockerSchema,
+  JobOverlapsResponseSchema,
   RerunPreviewSchema,
   WorkerDiffSchema,
   WorkerJobEventsResponseSchema,
@@ -126,6 +127,7 @@ import {
   WorkerJobsResponseSchema,
   WorkersResponseSchema,
   type IntegrationBlocker,
+  type JobOverlap,
   type RerunPreview,
   type RetryJobInput,
   type WorkerDiff,
@@ -1500,6 +1502,14 @@ export function getWorkerJobDiff(id: string): Promise<{ diff: WorkerDiff }> {
     (value) => z.object({ diff: WorkerDiffSchema }).safeParse(value),
     "That job has no diff to show.",
   );
+}
+
+/** Other waiting jobs that change some of the same files as this one. */
+export async function getWorkerJobOverlaps(id: string): Promise<JobOverlap[]> {
+  const result = await readVault(`/api/worker-jobs/${encodeURIComponent(id)}/overlaps`, (value) =>
+    JobOverlapsResponseSchema.safeParse(value),
+  );
+  return result.overlaps;
 }
 
 /**

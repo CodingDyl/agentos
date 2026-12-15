@@ -670,5 +670,18 @@ export const IntegrationBlockerSchema = z.object({
   cure: IntegrationCureSchema.optional(),
 });
 
+/** Another waiting job that changes some of the same files as this one. */
+export const JobOverlapSchema = z.object({
+  jobId: z.string(),
+  title: z.string(),
+  status: z.string(),
+  files: z.array(z.string()),
+});
+
+export const JobOverlapsResponseSchema = z.object({ overlaps: z.array(JobOverlapSchema) });
+
+export type JobOverlap = z.infer<typeof JobOverlapSchema>;
+export type JobOverlapsResponse = z.infer<typeof JobOverlapsResponseSchema>;
+
 export type IntegrationCure = z.infer<typeof IntegrationCureSchema>;
 export type IntegrationBlocker = z.infer<typeof IntegrationBlockerSchema>;

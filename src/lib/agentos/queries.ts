@@ -223,6 +223,7 @@ import {
   discardWorkerWorktree,
   getWorkerJobDiff,
   getWorkerJobIntegration,
+  getWorkerJobOverlaps,
   rejectWorkerJob,
   reviewWorkerJob,
   reviseWorkerJob,
@@ -1842,6 +1843,18 @@ export function useWorkerJobIntegration(id: string, enabled: boolean) {
   return useQuery({
     queryKey: [...agentosKeys.workerJob(id), "integration"],
     queryFn: () => getWorkerJobIntegration(id),
+    enabled: enabled && id.length > 0,
+    staleTime: 5_000,
+    retry: 1,
+    networkMode: "always",
+  });
+}
+
+/** Other waiting jobs that change the same files. Refreshed with the job's own queries. */
+export function useWorkerJobOverlaps(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...agentosKeys.workerJob(id), "overlaps"],
+    queryFn: () => getWorkerJobOverlaps(id),
     enabled: enabled && id.length > 0,
     staleTime: 5_000,
     retry: 1,
