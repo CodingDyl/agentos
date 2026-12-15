@@ -5,6 +5,7 @@ import {
   isCancellable,
   isFinished,
   isRetryable,
+  mergeConflictNote,
   statusLabel,
   toSteps,
   visualAcceptanceProblem,
@@ -240,5 +241,18 @@ describe("jobTitle", () => {
     assert.equal(jobTitle("x".repeat(200)).length, 140);
     assert.ok(jobTitle("x".repeat(200)).endsWith("…"));
     assert.equal(jobTitle("\n\n  Short objective  "), "Short objective");
+  });
+});
+
+describe("the conflict note", () => {
+  it("lists the conflicted files and says the work is reviewed again", () => {
+    const note = mergeConflictNote(["a.ts", "b.ts"]);
+    assert.match(note, /a\.ts, b\.ts/);
+    assert.match(note, /reviewed again/);
+  });
+
+  it("caps the list at five files", () => {
+    const note = mergeConflictNote(["1", "2", "3", "4", "5", "6", "7"]);
+    assert.match(note, /1, 2, 3, 4, 5 and 2 more/);
   });
 });

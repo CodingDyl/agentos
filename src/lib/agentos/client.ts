@@ -2656,6 +2656,15 @@ export function updateWorkerJob(id: string): Promise<{ job: WorkerJob }> {
   );
 }
 
+/** Starts one short worker run that resolves the merge conflict "Bring up to date" found. */
+export function resolveWorkerJobConflict(id: string): Promise<{ job: WorkerJob }> {
+  return workerRequest(
+    `/api/worker-jobs/${encodeURIComponent(id)}/resolve-conflict`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+    (value) => WorkerJobResponseSchema.safeParse(value),
+  );
+}
+
 /** Re-runs a finished job's validation commands in its own worktree. */
 export function validateWorkerJob(id: string): Promise<{ job: WorkerJob }> {
   return workerRequest(

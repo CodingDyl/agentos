@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { after, before, describe, it } from "node:test";
-import { changedFiles, isRepository, projectDirIn, snapshotWorktree } from "../worktree";
+import { changedFiles, commitWorktree, isRepository, projectDirIn, snapshotWorktree } from "../worktree";
 
 /**
  * What a job reports as changed is read from git, and is the list a person
@@ -135,5 +135,59 @@ describe("where a job's project sits in its checkout", () => {
     } finally {
       await fs.rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a merge left in progress in a checkout", () => {
+  let directory: string;
+
+  before(async () => {
+    directory = await fs.mkdtemp(path.join(os.tmpdir(), "agentos-stale-merge-"));
+  });
+
+  after(async () => {
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+
+  const git = async (cwd: string, ...args: string[]) => (await run("git", ["-c", "user.email=t@t", "-c", "user.name=T", ...args], { cwd })).stdout.trim();
+
+  /** A checkout with its own commit, stopped mid-merge on a conflict in shared.txt. */
+  async function midMerge(name: string): Promise<string> {
+    const repo = path.join(directory, name);
+    await fs.mkdir(repo, { recursive: true });
+    await git(repo, "init", "-q", "-b", "main", ".");
+    await fs.writeFile(path.join(repo, "shared.txt"), "base\n");
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-qm", "init");
+    await git(repo, "checkout", "-q", "-b", "other");
+    await fs.writeFile(path.join(repo, "shared.txt"), "other side\n");
+    await git(repo, "commit", "-qam", "other");
+    await git(repo, "checkout", "-q", "main");
+    await fs.writeFile(path.join(repo, "shared.txt"), "job side\n");
+    await fs.writeFile(path.join(repo, "own.txt"), "the job's own work\n");
+    await git(repo, "add", "-A");
+    await git(repo, "commit", "-qm", "job work");
+    await assert.rejects(git(repo, "merge", "--no-edit", "other"));
+    assert.match(await fs.readFile(path.join(repo, "shared.txt"), "utf8"), /<<<<<<< /);
+    return repo;
+  }
+
+  async function assertClean(repo: string, tip: string | undefined) {
+    assert.ok(tip);
+    await assert.rejects(git(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD"));
+    assert.doesNotMatch(await git(repo, "show", `${tip}:shared.txt`), /<<<<<<<|>>>>>>>/);
+    assert.equal(await fs.readFile(path.join(repo, "shared.txt"), "utf8"), "job side\n");
+    assert.equal(await fs.readFile(path.join(repo, "own.txt"), "utf8"), "the job's own work\n");
+    assert.equal(await git(repo, "rev-list", "--parents", "-n", "1", tip).then((line) => line.split(" ").length), 2, "not a merge commit");
+  }
+
+  it("is abandoned by a commit, never concluded with its markers", async () => {
+    const repo = await midMerge("commit");
+    await assertClean(repo, await commitWorktree(repo, "later"));
+  });
+
+  it("is abandoned by a snapshot, never concluded with its markers", async () => {
+    const repo = await midMerge("snapshot");
+    await assertClean(repo, await snapshotWorktree(repo, "keep"));
   });
 });

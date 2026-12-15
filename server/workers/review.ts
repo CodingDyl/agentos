@@ -8,7 +8,7 @@ import type {
 import { recordActivity } from "../activity/ui-events";
 import { requestReview } from "../hermes/worker-review";
 import { readDiff } from "./diff";
-import { holding, isRunning, rerunJob } from "./job-manager";
+import { holding, isRunning, rerunJob, type AfterWorker } from "./job-manager";
 import { appendEvent, readJob, saveJob } from "./job-store";
 import {
   buildReviewPacket,
@@ -30,6 +30,8 @@ import {
   removeWorktree,
 } from "./worktree";
 import { gitAuthorArgs } from "../agentos/git-author";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 /**
  * Review, approval, and integration.
@@ -226,6 +228,11 @@ export async function validateJob(jobId: string): Promise<ActionResult> {
   return { ok: true, job: updated };
 }
 
+/** What the owner is told when the newer work conflicts. */
+export function conflictMessage(files: readonly string[]): string {
+  return `The newer work conflicts with this job in ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}. Resolve the conflict, or run the job again on the new base.`;
+}
+
 /**
  * Brings a job's work up to date with its branch, then makes it re-reviewable.
  *
@@ -237,22 +244,33 @@ export async function validateJob(jobId: string): Promise<ActionResult> {
  * because it contains the branch's head.
  *
  * A conflict is not resolved here. The merge is abandoned, the checkout is as
- * it was, and the answer is a fresh run on the new base.
+ * it was, and the conflict is recorded on the job. The owner then chooses
+ * between "Resolve the conflict" (`resolveJobConflict`) and a fresh run.
  */
+type MergeOutcome =
+  | { status: "current" }
+  | { status: "merged"; head: string }
+  | { status: "conflict"; head: string; files: string[]; error: string }
+  | { status: "failed"; error: string };
+
 /**
  * Merges the source branch's head into a job's checkout, when the branch has
  * moved past the job's base. The worker's edits are committed on its own
- * branch first. A conflict is abandoned, leaving the checkout as it was.
+ * branch first. A conflict is recorded on the job and, unless `keepConflict`
+ * is set, abandoned, leaving the checkout as it was. With `keepConflict` the
+ * merge is left in progress so a worker can resolve it.
  */
-async function mergeBranchHead(
-  job: WorkerJob,
-): Promise<{ status: "current" } | { status: "merged"; head: string } | { status: "failed"; error: string }> {
+async function mergeBranchHead(job: WorkerJob, options: { keepConflict?: boolean } = {}): Promise<MergeOutcome> {
   const source = job.sourceRepoPath!;
   const worktree = job.worktreePath!;
   const head = await headCommit(source);
   if (!head) return { status: "failed", error: "The source repository's branch could not be read." };
   // The branch has not moved, or the job already contains its head (a retry built on kept work).
-  if (head === job.baseCommit || (job.baseCommit && (await isAncestor(source, head, job.baseCommit)))) return { status: "current" };
+  if (head === job.baseCommit || (job.baseCommit && (await isAncestor(source, head, job.baseCommit)))) {
+    // A conflict recorded earlier no longer applies.
+    if (job.mergeConflict) await update(job, { mergeConflict: undefined });
+    return { status: "current" };
+  }
 
   await record(job.id, "job.progress", `Merging the latest ${job.targetBranch ?? "branch"} work (${head.slice(0, 8)}) into this job`);
   await commitWorktree(worktree, `AgentOS: work from ${job.id}, before bringing it up to date`);
@@ -263,11 +281,16 @@ async function mergeBranchHead(
   } catch (error) {
     const { stdout } = await git(worktree, ["diff", "--name-only", "--diff-filter=U"]).catch(() => ({ stdout: "" }));
     const conflicts = stdout.split("\n").filter(Boolean);
-    await git(worktree, ["merge", "--abort"]).catch(() => undefined);
+    if (conflicts.length === 0 || !options.keepConflict) await git(worktree, ["merge", "--abort"]).catch(() => undefined);
 
-    const reason = conflicts.length > 0
-      ? `The newer work conflicts with this job in ${conflicts.slice(0, 5).join(", ")}${conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : ""}. Run the job again on the new base instead.`
-      : `The newer work could not be merged: ${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}`;
+    if (conflicts.length > 0) {
+      const reason = conflictMessage(conflicts);
+      await update(job, { mergeConflict: { head, files: conflicts, at: new Date().toISOString() } });
+      await record(job.id, "job.progress", reason);
+      return { status: "conflict", head, files: conflicts, error: reason };
+    }
+
+    const reason = `The newer work could not be merged: ${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}`;
     await record(job.id, "job.progress", reason);
     return { status: "failed", error: reason };
   }
@@ -325,15 +348,22 @@ export async function updateJobToLatest(jobId: string): Promise<ActionResult> {
 
   const merged = await mergeBranchHead(job);
   if (merged.status === "current") return { ok: false, error: "This job is already on the branch's latest work." };
-  if (merged.status === "failed") return { ok: false, error: merged.error };
-  const head = merged.head;
+  if (merged.status === "failed" || merged.status === "conflict") return { ok: false, error: merged.error };
+  return settleMerged(job, merged.head);
+}
 
-  // The tree changed, so what was reviewed and checked no longer describes it.
+/**
+ * After the branch's head is merged into a job's checkout: the tree changed, so
+ * what was reviewed and checked no longer describes it. Validates the combined
+ * work and clears the old review (kept in the history).
+ */
+async function settleMerged(job: WorkerJob, head: string): Promise<ActionResult> {
+  const jobId = job.id;
   const commands = (job.validationCommands ?? []).filter((command) => command.trim().length > 0);
   const outcome = commands.length > 0
     ? await runValidation(
         commands,
-        await projectDirIn(job.worktreePath, job.sourceRepoPath),
+        await projectDirIn(job.worktreePath!, job.sourceRepoPath),
         (type, message, metadata) => void record(jobId, type, message, metadata),
         new AbortController().signal,
       )
@@ -341,6 +371,7 @@ export async function updateJobToLatest(jobId: string): Promise<ActionResult> {
 
   const updated = await update(job, {
     baseCommit: head,
+    mergeConflict: undefined,
     // Kept in the history: a follow-up review has to know what was already said.
     ...(job.review ? { reviewHistory: [...(job.reviewHistory ?? []), job.review] } : {}),
     review: undefined,
@@ -351,6 +382,128 @@ export async function updateJobToLatest(jobId: string): Promise<ActionResult> {
   await record(jobId, "job.progress", `Brought up to date with ${job.targetBranch ?? "the branch"}. ${outcome && !outcome.passed ? "Validation failed on the combined work. " : ""}Review it again before it lands.`);
 
   return { ok: true, job: updated };
+}
+
+/**
+ * The brief for the one short run that resolves a merge conflict. Plain text,
+ * built in code: the worker is told this is not a new task.
+ */
+export function buildConflictBrief(input: { targetBranch?: string; head: string; files: readonly string[] }): string {
+  return [
+    "This is not a new task. The work in this checkout is already done and has been reviewed.",
+    `The branch ${input.targetBranch ?? "it was made from"} has since moved to ${input.head.slice(0, 8)}, and AgentOS has started merging that newer work into this checkout. The merge is in progress and stopped on conflicts.`,
+    "",
+    "These files conflict:",
+    ...input.files.map((file) => `- ${file}`),
+    "",
+    "Your only job is to resolve those conflicts:",
+    "- Edit each conflicted file so it keeps BOTH what this job set out to do AND the newer branch work.",
+    "- Do not redo the job, do not refactor, and do not touch other files, except the minimum needed for the validation commands to pass.",
+    "- Leave no conflict markers (<<<<<<<, =======, >>>>>>>) in any file.",
+    "- Do not run git. Do not commit, merge, rebase or abort. AgentOS concludes the merge itself once the files are clean.",
+    "- In your summary, state how each file was resolved.",
+  ].join("\n");
+}
+
+/** Whether a file's text still holds a merge conflict marker. */
+export function hasConflictMarkers(text: string): boolean {
+  return /^(<<<<<<<|>>>>>>>)( |$)/m.test(text);
+}
+
+/**
+ * Judges a conflict-resolving run in code, never on the worker's word. The
+ * conflicted files must hold no markers, nothing may be left unmerged, and the
+ * branch head must be in the checkout's history once AgentOS concludes the
+ * merge. On any failure the merge is aborted so the checkout is the job's own
+ * committed work again.
+ */
+function conflictGuard(conflict: { head: string; files: string[] }, before: Pick<WorkerJob, "review" | "reviewHistory">): AfterWorker {
+  const message = `The worker could not resolve the conflict in ${conflict.files.slice(0, 5).join(", ")}${conflict.files.length > 5 ? ` and ${conflict.files.length - 5} more` : ""}. Run the job again on the new base.`;
+  // The merge is abandoned, so the conflict still applies and "Resolve" stays on offer.
+  const stillConflicts = () => ({ mergeConflict: { head: conflict.head, files: conflict.files, at: new Date().toISOString() } });
+
+  const abandon: AfterWorker["abandon"] = async (job, cancelled) => {
+    await git(job.worktreePath!, ["merge", "--abort"]).catch(() => undefined);
+    // The checkout is exactly what the earlier review described, so that review stands (not after a cancel).
+    return { error: message, patch: { ...stillConflicts(), ...(cancelled ? {} : { review: before.review, reviewHistory: before.reviewHistory }) } };
+  };
+
+  return {
+    abandon,
+    check: async (job) => {
+      const worktree = job.worktreePath!;
+      const fail = async (why: string) => {
+        await record(job.id, "job.progress", `The conflict was not resolved: ${why}`);
+        return { ok: false as const, ...(await abandon(job, false)) };
+      };
+
+      try {
+        for (const file of conflict.files) {
+          const text = await fs.readFile(path.join(worktree, file), "utf8").catch(() => "");
+          if (hasConflictMarkers(text)) return await fail(`${file} still has conflict markers`);
+        }
+
+        await git(worktree, ["add", "-A"]);
+        const unmerged = (await git(worktree, ["diff", "--name-only", "--diff-filter=U"])).stdout.split("\n").filter(Boolean);
+        if (unmerged.length > 0) return await fail(`${unmerged.join(", ")} still unmerged`);
+
+        // The merge is concluded by AgentOS, not the worker (workers may not commit).
+        const merging = await git(worktree, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).then(() => true, () => false);
+        if (merging) await git(worktree, [...gitAuthorArgs(), "commit", "--no-verify", "--no-edit"]);
+
+        if (!(await isAncestor(worktree, conflict.head, "HEAD"))) return await fail("the branch's latest work is not in the checkout");
+
+        await record(job.id, "job.progress", `Conflict resolved in ${conflict.files.join(", ")}`);
+        return { ok: true as const, patch: { baseCommit: conflict.head, mergeConflict: undefined } };
+      } catch (error) {
+        return await fail(error instanceof Error ? error.message.split("\n")[0] : "unknown error");
+      }
+    },
+  };
+}
+
+/**
+ * Resolves a merge conflict with one short worker run.
+ *
+ * The merge is left in progress in the job's own checkout, so the worker only
+ * edits conflict markers: it needs no git (workers may not commit, and are told
+ * not to merge), and AgentOS's own commit concludes the merge. The old review is
+ * moved to the history, and the ordinary pipeline (validation, then review)
+ * follows, so nothing lands unreviewed.
+ */
+export function resolveJobConflict(jobId: string): Promise<ActionResult> {
+  return holding(jobId, async () => {
+    const job = await readJob(jobId);
+    if (!job) return { ok: false, error: "There is no such job." };
+    if (isRunning(jobId)) return { ok: false, error: "That job is still running." };
+    if (job.status !== "awaiting_review" && job.status !== "changes_required") {
+      return { ok: false, error: `Only work waiting for review can have a conflict resolved. This job is ${job.status}.` };
+    }
+    if (!job.worktreePath || !job.sourceRepoPath) return { ok: false, error: "That job has no checkout to resolve a conflict in." };
+
+    const merged = await mergeBranchHead(job, { keepConflict: true });
+    if (merged.status === "current") return updateJobToLatest(jobId);
+    if (merged.status === "failed") return { ok: false, error: merged.error };
+    if (merged.status === "merged") return settleMerged(job, merged.head);
+
+    // The merge is in progress in the checkout. Read back what was recorded on the job.
+    const recorded = (await readJob(jobId)) ?? job;
+    const brief = buildConflictBrief({ targetBranch: job.targetBranch, head: merged.head, files: merged.files });
+    const started = await rerunJob(
+      // The old review stays in the history; rerunJob clears the current one.
+      { ...recorded, ...(recorded.review ? { reviewHistory: [...(recorded.reviewHistory ?? []), recorded.review] } : {}) },
+      brief,
+      conflictGuard({ head: merged.head, files: merged.files }, { review: recorded.review, reviewHistory: recorded.reviewHistory }),
+    );
+
+    if (!started.ok) {
+      await git(job.worktreePath, ["merge", "--abort"]).catch(() => undefined);
+      return { ok: false, error: started.error ?? "The worker could not be started." };
+    }
+
+    await record(jobId, "job.progress", `Resolving the conflict in ${merged.files.slice(0, 5).join(", ")}${merged.files.length > 5 ? ` and ${merged.files.length - 5} more` : ""} with a short worker run`);
+    return { ok: true, job: await readJob(jobId) };
+  });
 }
 
 export function reviewJob(jobId: string): Promise<ActionResult> {
@@ -494,9 +647,9 @@ export async function requestRevision(jobId: string, ownerNote?: string): Promis
   let current = job;
   if (job.worktreePath && job.sourceRepoPath) {
     const merged = await mergeBranchHead(job);
-    if (merged.status === "failed") return { ok: false, error: merged.error };
+    if (merged.status === "failed" || merged.status === "conflict") return { ok: false, error: merged.error };
     if (merged.status === "merged") {
-      current = await update(job, { baseCommit: merged.head });
+      current = await update(job, { baseCommit: merged.head, mergeConflict: undefined });
       await record(jobId, "job.progress", `Brought up to date with ${job.targetBranch ?? "the branch"} before sending it back`);
     }
   }

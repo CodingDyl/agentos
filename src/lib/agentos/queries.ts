@@ -71,6 +71,7 @@ import {
   runRepositoryAction,
   validateWorkerJob,
   updateWorkerJob,
+  resolveWorkerJobConflict,
   getRecentDocuments,
   getKnowledge,
   getCaptures,
@@ -2903,6 +2904,21 @@ export function useUpdateWorkerJob() {
 
   return useMutation({
     mutationFn: (id: string) => updateWorkerJob(id),
+    onSuccess: (_result, id) => {
+      void client.invalidateQueries({ queryKey: agentosKeys.workerJob(id) });
+      void client.invalidateQueries({ queryKey: agentosKeys.workerJobs() });
+    },
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
+/** Starts the short worker run that resolves a job's merge conflict. */
+export function useResolveWorkerJobConflict() {
+  const client = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => resolveWorkerJobConflict(id),
     onSuccess: (_result, id) => {
       void client.invalidateQueries({ queryKey: agentosKeys.workerJob(id) });
       void client.invalidateQueries({ queryKey: agentosKeys.workerJobs() });

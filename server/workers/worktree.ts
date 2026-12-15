@@ -112,6 +112,19 @@ export async function createWorktree(
 }
 
 /**
+ * Abandons a merge left in progress in a checkout.
+ *
+ * A merge in a job's checkout is only legitimate while a conflict-resolving
+ * run is under way, and its own check concludes it with plain git. Anything
+ * else that finds one (a restart cut the run off) must not `git add -A` and
+ * commit: that would conclude the merge with the conflict markers in the files.
+ */
+export async function abortStaleMerge(worktreePath: string): Promise<void> {
+  const merging = await git(worktreePath, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).then(() => true, () => false);
+  if (merging) await git(worktreePath, ["merge", "--abort"]).catch(() => undefined);
+}
+
+/**
  * Commits everything in a worker's worktree.
  *
  * Workers are denied `git commit` outright; this is the one place a commit is
@@ -123,6 +136,7 @@ export async function commitWorktree(
   worktreePath: string,
   message: string,
 ): Promise<string> {
+  await abortStaleMerge(worktreePath);
   await git(worktreePath, ["add", "-A"]);
 
   // A retry that continues earlier work can finish with nothing new to commit:
@@ -169,6 +183,7 @@ export async function snapshotWorktree(
 ): Promise<string | undefined> {
   if (!(await isRepository(worktreePath))) return undefined;
 
+  await abortStaleMerge(worktreePath);
   await git(worktreePath, ["add", "-A"]);
   await git(worktreePath, ["reset", "-q", "--", ...SNAPSHOT_EXCLUDES]).catch(() => undefined);
 
