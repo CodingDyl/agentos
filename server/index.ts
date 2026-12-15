@@ -259,7 +259,7 @@ import { outcomesRouter } from "./outcomes/routes";
 import { evalsRouter } from "./evals/routes";
 import { captureJobCorrection } from "./friction/corrections";
 import { learningRouter, spotifyRouter } from "./learning/routes";
-import { readTaskLink } from "./agentos/task-jobs";
+import { landedJobFor, readTaskLink } from "./agentos/task-jobs";
 import { prepareMilestoneDelegation, startMilestoneDelegation } from "./agentos/milestone-delegation";
 import {
   MilestoneDelegationRequestSchema,
@@ -1555,7 +1555,7 @@ app.post("/api/projects/:slug/milestones/:id/delegate/start", async (request, re
 app.get("/api/projects/:slug/tasks/:taskId/completion", async (request, response) => {
   try {
     const link = await readTaskLink(request.params.slug, request.params.taskId);
-    const job = link ? await readJob(link.jobId) : undefined;
+    const job = await landedJobFor(link ? await readJob(link.jobId) : undefined);
 
     const proposal = await proposeCompletion(
       request.params.slug,

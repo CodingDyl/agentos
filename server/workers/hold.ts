@@ -23,7 +23,8 @@ import { createWorkerEvent } from "./worker";
  *
  * A new job's files are unknown until it has run, so the match is a plain
  * guess from the words of the request: a file is "named" when the text gives
- * its path, its file name, its folder, or lists it as context. No model is
+ * its path, its file name, its folder (the folder itself, not another file
+ * inside it), or lists it as context. No model is
  * involved. A held job starts by itself once the open job in front of it has
  * landed, or when the owner says "start anyway".
  */
@@ -37,6 +38,18 @@ const GENERIC_NAME = /^(index|types|utils)\.[^.]+$|^readme\.[^.]+$|^package(-loc
 function titleOf(objective: string, max = 140): string {
   const first = objective.split("\n").map((line) => line.trim()).find((line) => line.length > 0) ?? objective.trim();
   return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first;
+}
+
+/** What may follow a folder name: end, whitespace, punctuation, or a full stop that ends a sentence. */
+const FOLDER_END = "$|\\s|[,;:!?)\\]}'\"`*]|\\.(?![\\w-])";
+
+/**
+ * True when the text names the folder itself: `dir`, `dir/`, `dir/*` or `dir/**`.
+ * A path that goes on into the folder (`dir/file.ts`, `dir/sub/x.tsx`) names
+ * that file, not the folder. `directory` must be lower case.
+ */
+function namesFolder(haystack: string, directory: string): boolean {
+  return new RegExp(`(?<![a-z0-9_./-])${escapeRegExp(directory)}(?:/(?=${FOLDER_END})|(?=${FOLDER_END}))`).test(haystack);
 }
 
 function escapeRegExp(value: string): string {
@@ -75,7 +88,7 @@ export function namedFiles(text: string, contextFiles: readonly string[], files:
       base.length >= 6 &&
       !GENERIC_NAME.test(base) &&
       new RegExp(`(?<![a-z0-9_.-])${escapeRegExp(base)}(?![a-z0-9_-])(?!\\.[a-z0-9])`).test(haystack);
-    const byFolder = directory !== "." && directory.split("/").length >= 3 && haystack.includes(directory);
+    const byFolder = directory !== "." && directory.split("/").length >= 3 && namesFolder(haystack, directory);
     const byContext = context.has(lower);
 
     if (byPath || byName || byFolder || byContext) named.push(file);

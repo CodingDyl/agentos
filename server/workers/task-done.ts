@@ -1,7 +1,7 @@
 import type { WorkerJob } from "../../shared/worker-types";
 import { recordActivity } from "../activity/ui-events";
 import { completeTask } from "../agentos/mutations/tasks";
-import { projectTaskLinks, saveTaskLink } from "../agentos/task-jobs";
+import { linkForJobFamily, projectTaskLinks, saveTaskLink } from "../agentos/task-jobs";
 
 /**
  * Marks a delegated task done once its job has landed.
@@ -19,12 +19,15 @@ import { projectTaskLinks, saveTaskLink } from "../agentos/task-jobs";
  */
 export async function markTaskDone(job: WorkerJob): Promise<{ marked: boolean; taskId?: string; error?: string }> {
   try {
-    const link = (await projectTaskLinks(job.project)).find((entry) => entry.jobId === job.id);
+    // The link may point at a sibling attempt (a retry started from an older
+    // attempt forks the chain), so a job of the same family counts.
+    const link = await linkForJobFamily(await projectTaskLinks(job.project), job.id);
     // A job started from chat or the console belongs to no task.
     if (!link) return { marked: false };
 
     await completeTask({ slug: job.project, taskId: link.taskId });
-    await saveTaskLink({ ...link, completedAt: new Date().toISOString() });
+    // The link ends on the job that landed.
+    await saveTaskLink({ ...link, jobId: job.id, completedAt: new Date().toISOString() });
 
     await recordActivity({
       type: "task.completed",

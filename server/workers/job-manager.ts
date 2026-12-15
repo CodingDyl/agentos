@@ -15,7 +15,7 @@ import type { ArtifactSource } from "../../shared/agentos-types";
 import { readOptionalFile } from "../agentos/filesystem";
 import { parseRepositoryPath } from "../agentos/projects";
 import { parseArtifactDeclarations, registerJobArtifacts } from "../agentos/mutations/documents";
-import { deleteTaskLink, projectTaskLinks, readTaskLink, saveTaskLink } from "../agentos/task-jobs";
+import { deleteTaskLink, linkForJobFamily, projectTaskLinks, readTaskLink, saveTaskLink } from "../agentos/task-jobs";
 import type { VisualVerificationResult } from "../../shared/visual-verification-types";
 import { recordActivity } from "../activity/ui-events";
 import {
@@ -970,7 +970,7 @@ export async function retryJob(jobId: string, options: RetryJobInput = {}): Prom
     // The task follows the retry. A task that stayed linked to the dead
     // attempt would show "interrupted" while the fresh run finished unseen,
     // and its artifacts would be filed under a job id rather than under it.
-    const link = (await projectTaskLinks(previous.project)).find((entry) => entry.jobId === previous.id);
+    const link = await linkForJobFamily(await projectTaskLinks(previous.project), previous.id);
 
     if (link) {
       await saveTaskLink({ ...link, jobId: started.job.id, delegatedAt: started.job.createdAt, completedAt: undefined });
