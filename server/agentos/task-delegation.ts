@@ -13,7 +13,7 @@ import { scopeTask } from "../hermes/task-scoping";
 import { retrieveMemoryContext } from "../memory/retrieval";
 import { memoryService } from "../memory/service";
 import { startJob } from "../workers/job-manager";
-import { readJob } from "../workers/job-store";
+import { listJobs, readJob } from "../workers/job-store";
 import { routeJob } from "../workers/router";
 import { planRoute } from "../route-policy/dispatch";
 import type { RoutePolicyRecord, RoutingMode } from "../../shared/route-policy-types";
@@ -25,7 +25,7 @@ import {
   getProjectDetail,
   parseRepositoryPath,
 } from "./projects";
-import { projectTaskLinks, readTaskLink, saveTaskLink } from "./task-jobs";
+import { landedJobFor, projectTaskLinks, readTaskLink, saveTaskLink } from "./task-jobs";
 import { readTaskBrief, taskBriefContextFiles } from "./mutations/task-brief";
 
 /**
@@ -528,13 +528,17 @@ export async function taskDelegations(
   slug: string,
 ): Promise<TaskDelegationState[]> {
   const links = await projectTaskLinks(slug);
+  let listing: Promise<WorkerJob[]> | undefined;
+  const jobs = () => (listing ??= listJobs(500));
 
   return Promise.all(
     links.map(async (link) => {
-      const job = await readJob(link.jobId);
+      // A retry of the same job may have landed while the link points at a sibling.
+      const job = await landedJobFor(await readJob(link.jobId), jobs);
 
       return {
         ...link,
+        ...(job && job.id !== link.jobId ? { jobId: job.id } : {}),
         status: job?.status,
         worker: job?.resolvedWorker,
         reviewVerdict: job?.review?.verdict,
