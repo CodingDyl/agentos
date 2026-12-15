@@ -466,6 +466,13 @@ export const WorkerJobSchema = WorkerJobRequestSchema.extend({
    */
   reviewHistory: z.array(WorkerReviewSchema).optional(),
   /**
+   * Set when bringing the job up to date hit a merge conflict: the branch
+   * head that conflicted and the files it conflicted in. It is what offers the
+   * owner "Resolve the conflict", and is cleared once the job is brought up to
+   * date, resolved or run again.
+   */
+  mergeConflict: z.object({ head: z.string(), files: z.array(z.string()), at: z.string() }).optional(),
+  /**
    * The most recent visual verdict, for the revision that is current.
    *
    * Earlier revisions are not overwritten — they are kept on disk beside their
@@ -564,6 +571,9 @@ export type WorkerJobStatus = z.infer<typeof WorkerJobStatusSchema>;
 export type WorkerSummary = z.infer<typeof WorkerSummarySchema>;
 export type WorkersResponse = z.infer<typeof WorkersResponseSchema>;
 export type WorkerHealth = z.infer<typeof WorkerHealthSchema>;
+/** The body of POST /api/worker-jobs/:id/resolve-conflict: nothing, and nothing extra. */
+export const ResolveConflictRequestSchema = z.object({}).strict();
+
 export type WorkerJobRequest = z.infer<typeof WorkerJobRequestSchema>;
 export type WorkerValidation = z.infer<typeof WorkerValidationSchema>;
 export type WorkerReviewVerdict = z.infer<typeof WorkerReviewVerdictSchema>;

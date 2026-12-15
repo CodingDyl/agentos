@@ -49,6 +49,7 @@ import {
   useRepositoryAction,
   useRetryWorkerJob,
   useUpdateWorkerJob,
+  useResolveWorkerJobConflict,
   useValidateWorkerJob,
   useReviewWorkerJob,
   useReviseWorkerJob,
@@ -62,7 +63,7 @@ import { DocumentList } from "@/features/projects/detail/document-list";
 import { cn } from "@/lib/utils";
 import { useJobEvents } from "./use-job-events";
 import { modelRouteLabel } from "@shared/model-routing-types";
-import { bySeverity, formatDuration, hasReviewableWork, isFinished, jobTitle, needsPerson, statusLabel, statusPill, toSteps, type StepState, verdictLabel, verdictPill } from "./workers-model";
+import { bySeverity, formatDuration, hasReviewableWork, isFinished, jobTitle, mergeConflictNote, needsPerson, statusLabel, statusPill, toSteps, type StepState, verdictLabel, verdictPill } from "./workers-model";
 
 const PAGE_PADDING =
   "mx-auto w-full max-w-[1400px] px-5 py-8 sm:px-8 lg:px-12 lg:py-12";
@@ -595,6 +596,7 @@ function ReviewStation({ job }: { job: WorkerJob }) {
   const repository = useRepositoryAction(job.project);
   const validate = useValidateWorkerJob();
   const update = useUpdateWorkerJob();
+  const resolve = useResolveWorkerJobConflict();
 
   const diff = useWorkerJobDiff(job.id, showDiff);
 
@@ -616,7 +618,7 @@ function ReviewStation({ job }: { job: WorkerJob }) {
     reject.isPending ||
     discard.isPending;
 
-  const failure = [review, revise, approve, reject, discard, validate, retry, update].find(
+  const failure = [review, revise, approve, reject, discard, validate, retry, update, resolve].find(
     (mutation) => mutation.isError,
   )?.error;
 
@@ -658,6 +660,11 @@ function ReviewStation({ job }: { job: WorkerJob }) {
       case "update":
         // Merges the newer work in beside the reviewed change, re-validates the
         // combination and clears the review, so what lands has been looked at.
+        // When the merge already conflicted, the primary action is the short
+        // worker run that fixes only the conflicted files.
+        if (job.mergeConflict) {
+          return { label: resolve.isPending ? "Resolving…" : "Resolve the conflict", run: () => resolve.mutate(job.id) };
+        }
         return { label: update.isPending ? "Merging…" : "Bring up to date", run: () => update.mutate(job.id) };
       case "retry":
         // Deliberately not "rebase". The reviewed tree cannot be applied to a
@@ -774,18 +781,24 @@ function ReviewStation({ job }: { job: WorkerJob }) {
                           retry.isPending ||
                           review.isPending ||
                           validate.isPending ||
-                          update.isPending
+                          update.isPending ||
+                          resolve.isPending
                         }
                         className="os-focus-ring os-meta shrink-0 cursor-pointer rounded-sm text-os-amber hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         {cure.label}
                       </button>
                     ) : null}
+                    {blocker.cure?.kind === "update" && job.mergeConflict ? (
+                      <span className="basis-full max-w-[72ch] text-[13px] leading-5 text-os-subtle">
+                        {mergeConflictNote(job.mergeConflict.files)}
+                      </span>
+                    ) : null}
                     {blocker.cure?.kind === "update" ? (
                       <button
                         type="button"
                         onClick={() => retry.mutate(job.id, { onSuccess: ({ job: next }) => void navigate(`/workers/jobs/${next.id}`) })}
-                        disabled={retry.isPending || update.isPending}
+                        disabled={retry.isPending || update.isPending || resolve.isPending}
                         className="os-focus-ring os-meta shrink-0 cursor-pointer rounded-sm text-os-subtle hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         Or re-run from scratch

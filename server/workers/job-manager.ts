@@ -63,7 +63,7 @@ import { gitWritableRoots } from "./git-sandbox";
 import { preflightMessage, preflightWorkerLaunch } from "./preflight";
 import { ensureProjectRepo } from "./project-repo";
 import { prepareWorktreeDependencies } from "./worktree-deps";
-import { bringWorktreeUpToDate, changedSinceBranch, createWorktree, isRepository, projectDirIn, pulledBase, snapshotWorktree } from "./worktree";
+import { bringWorktreeUpToDate, changedSinceBranch, createWorktree, isRepository, projectDirIn, pulledBase, snapshotWorktree, abortStaleMerge } from "./worktree";
 
 /**
  * Runs jobs.
@@ -106,6 +106,19 @@ interface RunningJob {
 }
 
 const running = new Map<string, RunningJob>();
+
+/**
+ * A check a caller attaches to one run, so the run's result is judged in code.
+ *
+ * `check` sees the job once the worker has stopped. Passing may patch the job;
+ * failing returns the job to review with the error. `abandon` is called when
+ * the run itself fails or is cancelled, so the checkout is put right. Both
+ * leave the checkout as the job's own committed work.
+ */
+export interface AfterWorker {
+  check(job: WorkerJob): Promise<{ ok: true; patch: Partial<WorkerJob> } | { ok: false; error: string; patch?: Partial<WorkerJob> }>;
+  abandon(job: WorkerJob, cancelled: boolean): Promise<{ error: string; patch?: Partial<WorkerJob> }>;
+}
 
 /**
  * Jobs this process is not executing itself but can still observe — Claude
@@ -666,6 +679,9 @@ export async function reconcileInterruptedJobs(
       continue;
     }
 
+    // A conflict-resolving run cut off mid-merge leaves the merge open; never leave it to be committed.
+    if (job.worktreePath) await abortStaleMerge(job.worktreePath).catch(() => undefined);
+
     const at = new Date().toISOString();
     const message = interruptionMessage(job, reason);
 
@@ -729,6 +745,8 @@ export async function interruptRunningJobs(reason: string): Promise<void> {
       running.delete(jobId);
       continue;
     }
+
+    if (job.worktreePath) await abortStaleMerge(job.worktreePath).catch(() => undefined);
 
     const at = new Date().toISOString();
     const message = interruptionMessage(withLiveness(job), reason);
@@ -1236,6 +1254,8 @@ async function run(
    * original packet.
    */
   briefOverride?: string,
+  /** Checked in code once the worker has stopped, before anything is validated. */
+  afterWorker?: AfterWorker,
 ): Promise<void> {
   const controller = new AbortController();
   // A fallback attempt is a second run of the same job. Whoever is watching
@@ -1327,9 +1347,35 @@ async function run(
       result.summary = check.value;
     }
 
+    // A run with its own acceptance check (resolving a merge conflict) is judged
+    // here, by code, before validation. When it fails the job goes back to
+    // waiting for review with the reason, and nothing below runs.
+    let baseSettled = false;
+    if (afterWorker) {
+      const outcome = await afterWorker.check(job);
+      if (!outcome.ok) {
+        job = finishAttempt(job, { outcome: "failed", failureReason: outcome.error });
+        job = await update(job, {
+          ...outcome.patch,
+          status: "awaiting_review",
+          error: outcome.error,
+          completedAt: new Date().toISOString(),
+        });
+        emit(job.id, "job.progress", outcome.error);
+        try {
+          collectWorkerUsage({ ...job, result }, { files: job.contextFiles?.length, characters: buildContextPacket(job).length });
+        } catch (error) {
+          console.error("[agentos] could not record worker usage:", error);
+        }
+        return;
+      }
+      job = await update(job, outcome.patch);
+      baseSettled = true;
+    }
+
     // A worker that pulled the latest work moved its checkout past where it
     // started. Those commits are not its work, so they become the new base.
-    if (job.worktreePath) {
+    if (job.worktreePath && !baseSettled) {
       const pulled = await pulledBase(job.worktreePath, job.baseCommit);
       if (pulled) {
         job = await update(job, { baseCommit: pulled });
@@ -1585,10 +1631,13 @@ async function run(
       failureReason: cancelled ? undefined : failure.message,
     });
 
+    // A checked run (resolving a conflict) has its checkout put right instead of falling back to another worker.
+    const abandoned = afterWorker ? await afterWorker.abandon(job, cancelled).catch(() => undefined) : undefined;
+
     // At most one fallback, and never after a cancellation: a cancelled job
     // makes no further attempts anywhere. Everything that could cause a loop
     // or send a local-only task to the cloud is checked in `nextFallback`.
-    const fallback = cancelled ? undefined : await nextFallback(job, failure, cancelled).catch(() => undefined);
+    const fallback = cancelled || afterWorker ? undefined : await nextFallback(job, failure, cancelled).catch(() => undefined);
     const fallbackWorker = fallback ? getWorker(fallback.workerId) : undefined;
     const fallbackHealth = fallbackWorker
       ? await fallbackWorker.healthCheck().catch(() => ({ available: false }))
@@ -1612,17 +1661,24 @@ async function run(
       return;
     }
 
+    // A run that was only meant to resolve a conflict leaves the job waiting for review.
+    const backToReview = Boolean(abandoned) && !cancelled;
     job = await update(job, {
-      status: cancelled ? "cancelled" : "failed",
+      ...(abandoned?.patch ?? {}),
+      status: cancelled ? "cancelled" : backToReview ? "awaiting_review" : "failed",
       completedAt: new Date().toISOString(),
-      error: cancelled ? undefined : detail,
+      error: cancelled ? undefined : backToReview ? `${abandoned!.error} (${detail})` : detail,
     });
 
-    emit(
-      job.id,
-      cancelled ? "job.cancelled" : "job.failed",
-      cancelled ? "Cancelled by the operator" : detail,
-    );
+    if (backToReview) {
+      emit(job.id, "job.progress", job.error);
+    } else {
+      emit(
+        job.id,
+        cancelled ? "job.cancelled" : "job.failed",
+        cancelled ? "Cancelled by the operator" : detail,
+      );
+    }
 
     await recordActivity({
       type: cancelled ? "worker.cancelled" : "worker.failed",
@@ -1654,6 +1710,7 @@ async function run(
 export async function rerunJob(
   job: WorkerJob,
   brief: string,
+  afterWorker?: AfterWorker,
 ): Promise<{ ok: boolean; error?: string }> {
   if (running.has(job.id)) {
     return { ok: false, error: "That job is already running." };
@@ -1683,10 +1740,12 @@ export async function rerunJob(
     error: undefined,
     review: undefined,
     visualVerification: undefined,
+    // A run starts from the checkout as it is now; the conflict no longer applies.
+    mergeConflict: undefined,
     completedAt: undefined,
   });
 
-  void run(next, worker, brief);
+  void run(next, worker, brief, afterWorker);
 
   return { ok: true };
 }

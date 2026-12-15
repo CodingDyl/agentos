@@ -295,6 +295,7 @@ import {
   integrationBlockerDetails,
   validateJob,
   updateJobToLatest,
+  resolveJobConflict,
   rejectJob,
   requestRevision,
   requestVisualRevision,
@@ -312,7 +313,7 @@ import { workerPerformance } from "./workers/metrics";
 import { routeJob } from "./workers/router";
 import { WorkerRoutingDecisionSchema } from "../shared/worker-routing-types";
 import { RoutingModeSchema, TaskMetadataSchema } from "../shared/route-policy-types";
-import { RetryJobInputSchema, WorkerJobRequestSchema } from "../shared/worker-types";
+import { ResolveConflictRequestSchema, RetryJobInputSchema, WorkerJobRequestSchema } from "../shared/worker-types";
 import {
   VisualAcceptanceContextSchema,
   type VisualAcceptanceContext,
@@ -2660,6 +2661,33 @@ app.post("/api/worker-jobs/:id/update", async (request, response) => {
   } catch (error) {
     console.error("[agentos] update to latest failed:", error);
     response.status(500).json({ error: "Unable to bring that job up to date" });
+  }
+});
+
+/**
+ * Starts one short worker run that resolves the merge conflict "Bring up to
+ * date" found. The result goes through validation and review again. A refusal
+ * is a 409 that says why.
+ */
+app.post("/api/worker-jobs/:id/resolve-conflict", async (request, response) => {
+  const parsed = ResolveConflictRequestSchema.safeParse(request.body ?? {});
+  if (!parsed.success) {
+    response.status(400).json({ error: "Resolving a conflict takes no options." });
+    return;
+  }
+
+  try {
+    const result = await resolveJobConflict(request.params.id);
+
+    if (!result.ok) {
+      response.status(409).json({ error: result.error });
+      return;
+    }
+
+    response.json({ job: result.job });
+  } catch (error) {
+    console.error("[agentos] resolving the conflict failed:", error);
+    response.status(500).json({ error: "Unable to resolve the conflict" });
   }
 });
 

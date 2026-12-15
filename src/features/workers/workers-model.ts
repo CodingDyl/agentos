@@ -330,3 +330,10 @@ export function jobTitle(objective: string, max = 140): string {
   const first = objective.split("\n").map((line) => line.trim()).find((line) => line.length > 0) ?? objective.trim();
   return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first;
 }
+
+/** The line under "Resolve the conflict": which files, and what the run will and will not do. */
+export function mergeConflictNote(files: readonly string[]): string {
+  const shown = files.slice(0, 5).join(", ");
+  const more = files.length > 5 ? ` and ${files.length - 5} more` : "";
+  return `Conflicts in ${shown}${more}. A short worker run will fix only those files, and the work is reviewed again.`;
+}
