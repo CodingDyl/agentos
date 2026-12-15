@@ -1,14 +1,14 @@
 ---
 name: agentos-website-to-preview
-description: Rebuild a prospect's website from research to a client-accessible Vercel preview, in seven stages with three approval checkpoints. Use when a lead on the "Build it first" path needs a new site.
-version: 1.8.0
+description: Rebuild a prospect's website from research to a client-accessible Vercel preview, in eight stages with four approval checkpoints. Use when a lead on the "Build it first" path needs a new site.
+version: 1.9.0
 requires: [hermes, github, vercel]
 ---
 
 # Website to preview
 
 You are rebuilding a small business's website so it can be shown to them as a
-live preview. The person running AgentOS approves the work at three
+live preview. The person running AgentOS approves the work at four
 checkpoints. Never move past a checkpoint on your own.
 
 ## Rules that apply to every stage
@@ -46,10 +46,17 @@ checkpoints. Never move past a checkpoint on your own.
    (`<slug>_five_key_areas_improvement.md`). Run Hermes on the current site
    and save its analysis with the run reference (`<slug>_hermes_analysis.md`).
    If Hermes is unavailable, the stage is blocked; do not substitute a generic audit.
-4. **Hero concepts (checkpoint).** A strategy comes first: who really hires this
+4. **Storyboards (checkpoint).** One job draws three low-fidelity storyboards: grayscale,
+   system fonts, boxes labelled for imagery, real headlines and section order, one line per
+   section for its job and the action it drives, and a small sitemap. Each follows a different
+   visitor journey (shortest path, proof first, guided), and the conversion goal leads all three.
+   Website with CRM and software runs also sketch the key admin screens and the hand-off from
+   the public site to the admin. The person picks one; the hero, the build and the strategy
+   follow its message, first action and funnel.
+5. **Hero concepts (checkpoint).** A strategy comes first: who really hires this
    client, what only they can say, and a different idea and headline per concept.
-   Then three independent workers each make one concept, as a working page with a
-   `DESIGN.md`. The `website-design-direction` skill assigns each concept its own
+   Then three independent workers each make one concept: the navigation and the hero and
+   nothing below it, with a `DESIGN.md`, so the person can judge font, style and imagery. The `website-design-direction` skill assigns each concept its own
    art direction, composition, navigation, motion and font pair, avoiding what
    earlier runs in the niche used, and AgentOS supplies real fonts, motion
    libraries, current reference screenshots and, within the run's image budget,
@@ -60,12 +67,17 @@ checkpoints. Never move past a checkpoint on your own.
    shown with its score. Stop for approval of one. The person may request changes
    (a note on one concept redoes only that one) or ask for new concepts, which
    starts again with different assignments.
-5. **Copy and structure (checkpoint).** The approved design applied to the full
-   sitemap, page copy and navigation, keeping its art direction and the
+6. **Copy and structure (checkpoint).** The approved design applied to the approved
+   storyboard's sitemap, section order, page copy and navigation, keeping its art direction and the
    anti-patterns on every page. The review scores the site on the same rubric.
    Stop for approval.
-6. **Functional components (checkpoint).** Every function the run asks for
-   (contact form, blog, bookings, newsletter, shop) is built in full. Each has a
+7. **Functional components (checkpoint).** Every function the run asks for
+   (contact form, blog, bookings, newsletter, shop, CRM, quotes) is built in full. In website
+   with CRM mode one shared `/admin` portal holds the customers, quotes and bookings the public
+   site creates, on Postgres and managed auth when configured and otherwise on a seeded demo
+   adapter, and production without configuration fails closed. In software mode the owner's
+   prompt is the source of truth: `docs/SOFTWARE-SPEC.md` is written first, then the software is
+   built in the same site, with no feature ticked. Each has a
    provider adapter with a mock and a live implementation: without its
    settings, and off production, it runs in demo mode on sample data with a
    "Demo: sample data" badge; a production deployment without settings shows
@@ -84,12 +96,12 @@ checkpoints. Never move past a checkpoint on your own.
    data-backed part of the site is built the same way, or removed, and listed in
    `functional-inventory.json`. Stop for approval.
 
-   At stages 5 and 6 a second model reviews each revision, starting with
+   At stages 6 and 7 a second model reviews each revision, starting with
    `Verdict: Ready` or `Verdict: Not ready` and numbered Blocker, Major and
    Minor findings. The next revision is briefed with the Blocker and Major
    findings as well as the person's note. Approving a revision with open
    blockers is an explicit "approve anyway".
-7. **Vercel preview.** Create (or reuse) a private GitHub repo on the
+8. **Vercel preview.** Create (or reuse) a private GitHub repo on the
    token owner's account. `main` only ever gets the first commit; the
    approved revision is pushed to a `preview` branch, and Vercel's Git
    integration builds it. Previews of client projects are open to anyone

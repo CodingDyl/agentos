@@ -26,6 +26,8 @@ export interface HeroMetrics {
   remoteRequests: string[];
   errors: string[];
   overflowX: boolean;
+  /** How many screens tall the page is, without the scroll a pinned hero holds. */
+  screens: number;
   /** Share of the first viewport covered by images, video, canvas and large SVG. */
   mediaCoverage: number;
   media: (Rect & { kind: string })[];
@@ -283,7 +285,7 @@ export const MOTION_SIGNATURES: readonly MotionSignature[] = [
   { id: "masked-line-reveal", name: "Masked line reveal", brief: "The headline rises line by line from behind a mask, once, with GSAP SplitText. Slow and exact, under 1.2 seconds." },
   { id: "aperture-open", name: "Aperture open", brief: "The main image opens with an animated clip-path while settling from a slight scale. One gesture, then stillness." },
   { id: "pointer-parallax", name: "Pointer depth", brief: "Two or three layers shift a few pixels with the pointer, so the composition has physical depth. Barely noticeable until you look for it." },
-  { id: "scroll-scrub", name: "Scroll scrub", brief: "The hero is pinned with ScrollTrigger, and scrolling transforms the composition into the next section, such as an image shrinking into place. Never hijack the scroll speed." },
+  { id: "scroll-scrub", name: "Scroll scrub", brief: "The hero is pinned with ScrollTrigger, and a short scroll transforms the composition itself, such as an image shrinking into place, and the page ends there. Never hijack the scroll speed." },
   { id: "weight-shift", name: "Living weight", brief: "A variable font's weight or width responds to the pointer or to scroll. If the face has no such axis, animate letter-spacing or the size of one word instead." },
   { id: "still-with-grain", name: "Almost still", brief: "Nearly nothing moves: one small detail, such as a slow grain or a drifting line. Hover and focus states carry the craft." },
 ];

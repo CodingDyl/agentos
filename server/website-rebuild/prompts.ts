@@ -1,4 +1,4 @@
-import { REBUILD_FUNCTION_LABEL, type RebuildFunction, type RebuildRun } from "../../shared/website-rebuild-types";
+import { BUILD_MODE_LABEL, REBUILD_FUNCTION_LABEL, STORYBOARD_IDS, STORYBOARD_NAME, type RebuildFunction, type RebuildRun, type StoryboardId } from "../../shared/website-rebuild-types";
 import { ART_MODEL, ART_PLAN_FILE, ART_RULES } from "./art";
 import { ANTI_PATTERNS, CRITIQUE_RUBRIC, RUBRIC_MAX, RUBRIC_PASS, type DesignDirection, type NicheCliches } from "./design-directions";
 import type { ConceptId, DesignFingerprint, DirectionAssignment } from "./design-fingerprints";
@@ -29,6 +29,12 @@ export const FINGERPRINT_TAG = "agentos-fingerprint";
 export const STRATEGY_FILE = "design/STRATEGY.md";
 /** The rendered audit of a hero revision; pass 2 is after the automatic revision. */
 export const auditFile = (revision: number, pass: 1 | 2) => `reviews/hero-audit-r${revision}${pass === 2 ? "-2" : ""}.md`;
+
+/** The software spec the worker writes first in software mode, from the owner's prompt. */
+export const SOFTWARE_SPEC_FILE = "docs/SOFTWARE-SPEC.md";
+/** Where the three storyboards live in the client repo. */
+export const STORYBOARDS_DIR = "design/storyboards";
+export const storyboardFiles = (id: StoryboardId) => ({ page: `${STORYBOARDS_DIR}/${id}/storyboard.html`, notes: `${STORYBOARDS_DIR}/${id}/board.md` });
 
 const COMMON = [
   "Rules for this job:",
@@ -65,6 +71,7 @@ function client(run: RebuildRun): string[] {
     `Market on the intake form: ${run.targetMarket}. This is often just the business's own industry from the lead list, so do not assume these are its customers. Who it really serves comes from its own site.`,
     `Where: ${run.location}`,
     `What a visitor should do: ${run.conversionGoal}`,
+    ...(run.buildMode !== "website" ? [`What is being built: ${BUILD_MODE_LABEL[run.buildMode]}.`] : []),
     ...(run.siteNote
       ? [`No current site was captured: ${run.siteNote} Work from the research and these details. Every fact about the business you cannot source from them (services, phone, hours, prices, team) is a clearly marked TODO listed in CONTENT_TODO.md.`]
       : []),
@@ -208,15 +215,110 @@ const fingerprintBlock = () => [
   "-->",
 ];
 
+/** Each storyboard is a different visitor journey, fixed in code so the three cannot share one skeleton. */
+export const STORYBOARD_JOURNEYS: Record<StoryboardId, string> = {
+  "board-a": "The shortest path to the conversion goal. The first screen asks for it, and every section either removes a doubt or repeats the ask. Few sections, short page.",
+  "board-b": "Proof and trust before the ask. The evidence this firm really has (work, people, process, credentials from the capture) comes first, then the ask. A section of proof the firm cannot back with real material is a marked TODO, never invented.",
+  "board-c": "A guided route. A question or small tool near the top sends each kind of visitor to the right next step, and the rest of the page changes shape around their answer.",
+};
+
+/** The owner's attached Taste Vault references reach the worker through its context; this says what each stage takes from them. */
+const OWNER_REFERENCES = {
+  structure: "If this job lists Taste references (the owner's own chosen inspiration), open them first and use them for structure and rhythm: section order, density, how a page paces itself. Copy nothing: no layouts, words, marks or assets.",
+  look: "If this job lists Taste references (the owner's own chosen inspiration), they outrank the composition's stock references for type, palette and imagery. Say in your notes what you took from each. Copy nothing: no layouts, words, marks or assets.",
+};
+
+const SKILL_WHEN: Record<string, string> = {
+  "website-build-practices": "the checklist for this stage and build mode. Read it first.",
+  "website-design-direction": "art directions, compositions, the critique rubric and references/craft.md. Open it for anything about look.",
+  impeccable: "design critique, polish and anti-pattern checks. Open it before you call a screen finished.",
+  "ui-ux-pro-max": "styles, palettes, font pairings and UX rules. Open it when choosing type, colour or a component pattern.",
+  "frontend-design": "avoiding generic AI aesthetics in frontend code. Open it when writing the markup and CSS.",
+  "design-taste-frontend": "anti-slop layout, type and spacing rules. Open it when a layout feels templated.",
+  "api-design-principles": "route and server action design. Open it when building the admin portal's server side.",
+  "supabase-postgres-best-practices": "schema, indexes and row level security. Open it before writing migrations.",
+};
+
+/** The skills a worker may read, one line each. `folders` are the resolved skill folders. */
+export function skillBriefLines(folders: readonly string[]): string[] {
+  if (folders.length === 0) return [];
+  const id = (folder: string) => folder.split("/").filter(Boolean).at(-1) ?? folder;
+  const sorted = [...folders].sort((a, b) => Number(id(b) === "website-build-practices") - Number(id(a) === "website-build-practices"));
+  return [
+    "Skills you can read (open the SKILL.md of the ones you need; do not read them all). Read website-build-practices first:",
+    ...sorted.map((folder) => `- ${folder}/SKILL.md: ${SKILL_WHEN[id(folder)] ?? "open it if it bears on this job."}`),
+  ];
+}
+
+/** What the approved storyboard fixes. Empty on runs from before storyboards. */
+function approvedStoryboardLines(run: RebuildRun, stage: "strategy" | "hero" | "build"): string[] {
+  const id = run.storyboardChoice;
+  if (!id || !(STORYBOARD_IDS as readonly string[]).includes(id)) return [];
+  const files = storyboardFiles(id as StoryboardId);
+  const read = `The owner approved storyboard ${id}: read ${files.notes} (its message, first action, funnel and sitemap) and look at ${files.page}. Do not open the other boards.`;
+  if (stage === "build") return [`${read} Follow it for section order, sitemap and funnel. It is grayscale with system fonts on purpose: take its structure, never its look. The look comes from the approved hero.`];
+  if (stage === "strategy") return [`${read} Its message, first action and funnel are fixed and hold in all three concepts. The three ideas differ in angle, words, type, palette, imagery and composition, never in what the visitor is asked to do.`];
+  return [`${read} Its message, first action and funnel hold in your concept, as in the other two. Only the look is yours: type, palette, imagery and composition.`];
+}
+
+/** The three storyboards, written by one job. Low fidelity on purpose: the owner judges structure here, not looks. */
+export function storyboardBrief(run: RebuildRun, note?: string, heroNote?: string): string {
+  const modeLines =
+    run.buildMode === "website"
+      ? []
+      : [
+          "",
+          `This is ${run.buildMode === "software" ? "software with a public website" : "a website with an admin portal"}, one product in one site. On every board, also sketch:`,
+          "- the key admin screens (login, dashboard, and the screen for each part of the product), each as a labelled low-fidelity frame below the public pages;",
+          "- the hand-off: how a visitor's enquiry, quote request or booking on the public site becomes a record the admin sees, and how a person gets from the public site to sign in.",
+        ];
+  const software =
+    run.buildMode === "software" && run.softwareBrief
+      ? ["", "The owner's description of the software, which is the source of truth for the admin screens and the hand-off:", "<<<SOFTWARE_BRIEF", run.softwareBrief, "SOFTWARE_BRIEF>>>"]
+      : [];
+  return [
+    `Design three low-fidelity storyboards of ${run.company}'s website, as a UX lead would before any visual design. The owner picks one; the hero concepts and the build then follow it. Show structure, order and words, never looks.`,
+    "",
+    ...client(run),
+    "",
+    "Read docs/current-site/ (what the firm really says) and research/ first. Headlines and section names are real words written from them, never lorem ipsum.",
+    "",
+    `The conversion goal ("${run.conversionGoal}") leads every board: it is the first action on the first screen and the destination of the funnel.`,
+    "",
+    "Three boards, three different visitor journeys. They must not share a skeleton: different section order, different first screen, different story.",
+    ...STORYBOARD_IDS.map((id) => `- ${id}, ${STORYBOARD_NAME[id]}: ${STORYBOARD_JOURNEYS[id]}`),
+    "",
+    "For each board, write two files:",
+    `- design/storyboards/<board>/storyboard.html: one static page. The home page, section by section from the top, then the other pages as smaller frames below it, then a small sitemap. Each section is a box with its real headline and one line: "Job: what it does for the visitor. Action: the one thing it asks them to do." Each image is a gray box labelled with what goes there (for example "Photo: the team at a job site"), nothing generated. It reads at 1440px and at 390px (the frames stack).`,
+    `- design/storyboards/<board>/board.md: the idea in one paragraph, then these headings exactly: \`## Message\` (what the visitor must believe), \`## First action\`, \`## Funnel\` (the steps from arrival to the goal), \`## Sitemap\` (each page and its job), \`## Open questions\` (facts the firm still has to supply).`,
+    "",
+    "Low fidelity rules for storyboard.html: grayscale only, system fonts only, no brand colours, no generated or remote images, no animation, no JavaScript needed, no outside requests of any kind. Semantic HTML (header, nav, main, h1).",
+    ...modeLines,
+    ...software,
+    "",
+    OWNER_REFERENCES.structure,
+    ...(note ? ["", "The owner asked for these changes to the previous storyboards. Address every point:", "<<<FEEDBACK", note, "FEEDBACK>>>"] : []),
+    ...(heroNote ? ["", "The owner left this note on the hero concepts before the storyboards existed. Let it shape the boards where it concerns structure or message:", "<<<FEEDBACK", heroNote, "FEEDBACK>>>"] : []),
+    "",
+    "Change nothing outside design/storyboards/.",
+    "",
+    ...COMMON,
+  ].join("\n");
+}
+
 /** The strategist's job, before anyone designs: what is true of this client, and three different ideas from it. */
 export function strategyBrief(run: RebuildRun, design: DesignBriefInput, artBudget: number, note?: string): string {
   const assignmentLines = design.assignments.map((assignment) => `- ${assignment.concept}: ${assignment.composition.name} (${assignment.composition.family}-led), ${assignment.direction.name}${assignment.wildcard ? ", the wildcard" : ""}.`);
   return [
-    `Write the creative strategy for three hero concepts for ${run.company}, as a design agency's strategy lead would before any designer starts.`,
+    `Write the creative strategy for three hero-only concepts for ${run.company}, as a design agency's strategy lead would before any designer starts.`,
     "",
     ...client(run),
     "",
     "Read docs/current-site/ (what the firm really says) and research/ first. Write only from what is there, and quote it where you can.",
+    ...approvedStoryboardLines(run, "strategy"),
+    OWNER_REFERENCES.look,
+    "",
+    "Each concept is a hero only: the navigation and the hero, nothing below it.",
     "",
     `Three designers will each build one concept, independently. Each has already been assigned a look and a page structure:`,
     ...assignmentLines,
@@ -274,6 +376,7 @@ export interface ConceptKit {
 function conceptFileRules(concept: string): string[] {
   return [
     "File rules:",
+    `- hero.html holds the navigation and the hero and nothing below it: no further sections, no footer, no logo strip or cards under the fold. It ends where the hero ends, so the owner can judge font, style and imagery. Rows, an index or a working question that are part of the hero's own composition belong in it. AgentOS fails the job if hero.html contains a <footer>.`,
     `- design/${concept}/fonts.css has the @font-face rules for your two faces, already seeded. Link it. It is the only way fonts reach this page, and AgentOS measures in a browser that they loaded.`,
     "- design/kit/motion/ has gsap.min.js, ScrollTrigger.min.js, SplitText.min.js and lenis.min.js. Load what you need with relative <script> tags (../kit/motion/gsap.min.js). JavaScript is allowed and expected.",
     `- Everything else lives in design/${concept}/: CSS and scripts may be inline or beside hero.html. No outside requests of any kind: no CDNs, no web fonts, no remote images, no analytics. AgentOS watches the network.`,
@@ -289,11 +392,13 @@ export function conceptBrief(run: RebuildRun, assignment: DirectionAssignment, d
   const { concept } = assignment;
   const brand = conceptBrand(run, concept);
   return [
-    `Design ${concept} of ${run.company}'s website hero: one finished, working page a top design agency would be proud to present.`,
+    `Design ${concept} of ${run.company}'s website hero: the navigation and the hero, nothing below it, finished to a standard a top design agency would be proud to present. This is not a full page.`,
     "",
     ...client(run),
     "",
     `You are one of three designers working independently. Do not open the other concept folders: yours must not share their structure. Read ${STRATEGY_FILE} and build the idea and words under "## ${concept}" (the facts and the visitor sections apply too). Read docs/current-site/, research/ and design/TEMPLATE.md for the DESIGN.md format.${brand.read} Read references/craft.md from the skill below before you write any code, and follow it.`,
+    ...approvedStoryboardLines(run, "hero"),
+    OWNER_REFERENCES.look,
     "",
     "Your assignment. Commit to every line; together they are what makes this concept unlike the others:",
     `- Art direction: ${assignment.direction.name} (${assignment.direction.id})${assignment.wildcard ? ", the wildcard: deliberately far from this niche. Make it work for the business, do not water it down" : ""}.`,
@@ -307,7 +412,7 @@ export function conceptBrief(run: RebuildRun, assignment: DirectionAssignment, d
     "",
     ...(kit.references.length > 0
       ? [
-          "Open these live-site screenshots and work out what makes them good: scale, spacing, restraint, how the eye moves. Study how they work; never copy a layout, words or a mark.",
+          "Open these live-site screenshots and work out what makes them good: scale, spacing, restraint, how the eye moves. The owner's own references, if any, outrank them. Study how they work; never copy a layout, words or a mark.",
           ...kit.references.map((reference) => `- ${reference.label} (${reference.url}): ${reference.file}`),
           "",
         ]
@@ -366,6 +471,8 @@ export function critiqueBrief(run: RebuildRun, design: DesignBriefInput, file: s
     "Present: <yes or no: would you put this in front of the client today, alongside work from the best design agency you know?>",
     "Slop: <every anti-pattern or cliché you found, with where; or None>",
     "Fix: <the single biggest gap first, then the specific changes that would close it>",
+    "",
+    "Each concept is a hero only (navigation and hero, nothing below). Judge it as one; sections or a footer below the hero are a defect to name under Slop, not credit.",
     "",
     "Score honestly. Critics are too kind by default, so assume the score you first thought of is two points high. A safe, competent, average concept is a fail: it is what every other site in the niche already looks like. A costume is also a fail: a look so far from the business that the client could not show it to their own clients. Create only that file.",
     "",
@@ -439,11 +546,15 @@ export function buildBrief(run: RebuildRun, concept: string, note?: string, find
     ...client(run),
     "",
     `Source of truth for the look: design/${concept}/DESIGN.md and design/${concept}/hero.html (with the fonts and libraries it uses, in design/kit/). Content: docs/current-site/ (the current site) and research/ (what to improve).`,
+    ...approvedStoryboardLines(run, "build"),
     "",
     "Requirements:",
     "- If there is no package.json, create a Next.js App Router project in the repository root with TypeScript and Tailwind CSS (keep the existing docs/, design/, research/ folders). Scripts `build` and `lint` must exist and pass.",
     "- Server Components by default; client components only where interaction needs them.",
-    "- Pages: a sitemap based on the current site's real content, with thin pages merged and the five improvements applied where they concern structure. Home, services (one page or one per service), about, contact at minimum, if the content supports them.",
+    run.storyboardChoice
+      ? "- Pages: the approved storyboard's sitemap, with each page's sections in the storyboard's order, using the real content of the current site. Add or merge a page only where the content demands it, and say why in CONTENT_TODO.md."
+      : "- Pages: a sitemap based on the current site's real content, with thin pages merged and the five improvements applied where they concern structure. Home, services (one page or one per service), about, contact at minimum, if the content supports them.",
+    ...(run.buildMode === "website" ? [] : ["- Put the public pages in the app/(site) route group. The next stage adds the admin portal in app/(admin) beside them, so do not build admin screens now, and do not link /admin from the public navigation or footer."]),
     "- Copy: rewritten from the current site to be clear and specific. Every fact must come from the capture or the research. Missing facts (phone, hours, service area) become clearly marked placeholders, listed in CONTENT_TODO.md at the repository root.",
     "- Each page has a title and meta description via the Metadata API, one h1, semantic landmarks and accessible names. Responsive from 390px to 1440px.",
     "- Navigation in a header on every page; footer with contact details.",
@@ -484,6 +595,9 @@ function featureSetup(settings: FeatureBriefSettings | undefined): string[] {
   return lines;
 }
 
+/** What the admin portal's database and sign-in need. Booking in the portal modes uses them too. */
+const SUPABASE_ENV = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"] as const;
+
 /** The environment variables each feature needs to go live. The brief, the go-live sheet and QA all use these names. */
 export const LIVE_ENV: Record<RebuildFunction, readonly string[]> = {
   contact_form: ["RESEND_API_KEY", "CONTACT_FROM_EMAIL", "CONTACT_TO_EMAIL"],
@@ -491,6 +605,8 @@ export const LIVE_ENV: Record<RebuildFunction, readonly string[]> = {
   newsletter: ["NEWSLETTER_PROVIDER", "NEWSLETTER_API_KEY", "NEWSLETTER_LIST_ID"],
   ecommerce: ["SHOP_PROVIDER", "SHOP_API_KEY"],
   blog: [],
+  crm: SUPABASE_ENV,
+  quotes: SUPABASE_ENV,
 };
 
 /** The badge every demo component shows. QA looks for it, so it is the same everywhere. */
@@ -510,8 +626,35 @@ export function demoModeRules(): string[] {
   ];
 }
 
+/** One admin portal for the whole site, for the CRM, quotes and software modes. */
+function adminPortalRules(): string[] {
+  return [
+    "Admin portal (one shared /admin portal for the whole site, in app/(admin), in the same repository and deployment as the public pages):",
+    "- Screens: sign-in, a dashboard (what needs attention: new enquiries, quotes awaiting an answer, bookings to confirm), and one area for each part of the product below. Customers are always part of it: every enquiry, quote request or booking made on the public site creates or updates a customer record (matched by email) that shows up in /admin.",
+    `- Persistence: a Postgres schema with migrations in supabase/migrations (Supabase), row level security on every table, and a zod validator for every input. Sign-in is Supabase Auth (managed auth: never hand-rolled sessions, password hashing or tokens). Authorization is checked on the server in every route and server action, never only by hiding UI. Variables: ${SUPABASE_ENV.join(", ")} (the last is server only and never reaches the browser).`,
+    "- Live when those variables are set. When they are missing and the site is not a production deployment, the same screens run over a seeded demo adapter (lib/providers/admin/mock, sample records in lib/demo/, in memory), every screen carries the demo badge, and a one-click demo sign-in is offered, in demo mode only. featureMode(\"admin\") decides, as in the demo mode rules above.",
+    "- Production without those variables fails closed: every /admin route and server action refuses and shows a plain \"not available yet\" page. No sign-in that accepts anything, no sample data, no success reported for any write. The public enquiry, quote request and booking forms refuse too, politely, with another way to get in touch. Test this.",
+    "- /admin is noindex (Metadata API and an X-Robots-Tag header), never in sitemap.json, app/sitemap.ts or robots, and not linked from the public navigation.",
+    "- Money is ZAR, held as integer cents in the database and the code, never floats. VAT is 15%.",
+    "- Here the contact form's enquiries are stored as customers in this portal, so /admin/demo-inbox is not built and the portal is the only /admin.",
+  ];
+}
+
+function softwareLines(run: RebuildRun): string[] {
+  return [
+    "This is full software, built in the same site and repository as the public website. The owner's description below is the source of truth. There is no template feature list: build what it says and nothing it does not. Where it is silent, make the smallest sensible choice and record it as an assumption.",
+    "<<<SOFTWARE_BRIEF",
+    run.softwareBrief ?? "",
+    "SOFTWARE_BRIEF>>>",
+    `- First write ${SOFTWARE_SPEC_FILE} from it, before any code: users and roles, entities and their states, screens, rules, emails sent, one numbered and checkable acceptance test per requirement, a short threat model (who could misuse what, and what stops them) and your assumptions. AgentOS shows it to the owner.`,
+    "- Then the schema, validators and migrations, one vertical slice end to end, then the rest. Each acceptance test in the spec has a test in `npm test`, named after its number.",
+  ];
+}
+
 export function functionsBrief(run: RebuildRun, note?: string, findings?: string, settings?: FeatureBriefSettings): string {
   const needed = run.requiredFunctions.map((value) => `- ${REBUILD_FUNCTION_LABEL[value]}`);
+  const portal = run.buildMode !== "website";
+  const software = run.buildMode === "software";
   const env = (fn: RebuildFunction) => LIVE_ENV[fn].join(", ");
   const featureInstructions: Record<RebuildFunction, string> = {
     contact_form: [
@@ -526,10 +669,25 @@ export function functionsBrief(run: RebuildRun, note?: string, findings?: string
       "  - Sample posts live in lib/demo/blog (or are marked `sample: true` and `draft: true` in front matter), carry the demo badge, and are shown only in demo mode. In production they are never listed, never in the sitemap and their URLs return 404.",
       "  - Keep the current site's article URLs working: look in docs/current-site/ for its article or news pages, and add a permanent redirect from each old path (for example /articles/...) to its new one. Real articles from the transcript are real posts, not samples. Do not invent posts presented as the client's; an article the transcript does not contain is a TODO for the client.",
     ].join("\n"),
-    booking: [
-      "- Bookings: a real booking front end, not a link. A service picker (the client's real services from the capture; sample durations and prices are marked as samples), a calendar of the coming weeks showing available days, time slots for the chosen day, a short details form (POST, validated with zod, honeypot, rate limited like the contact form) and a confirmation screen.",
-      `  - Demo: availability comes from lib/demo/booking (mock opening hours and some taken slots), the booking is held in server memory, and the confirmation says it is a demo booking. Live when BOOKING_URL is set (the adapter embeds or links the client's scheduler there, read on the server), or when BOOKING_PROVIDER=calcom and CALCOM_API_KEY are set (the adapter reads availability and creates bookings through the Cal.com API).`,
-      "  - Do not build a production booking engine: no real calendar sync, no payments. The demo is a realistic front end over mock data.",
+    booking: (portal
+      ? [
+          "- Bookings, backed by the admin portal: availability and bookings live in the database. The admin sets opening hours, slot length and blocked dates. The public site has a service picker (the client's real services from the capture; sample durations and prices are marked as samples), a calendar of free days, time slots, a short details form (POST, validated with zod, honeypot, rate limited like the contact form) and a confirmation screen.",
+          "  - A booking is created as pending, creates or matches the customer, and appears in /admin, where the admin confirms or cancels it. The database refuses two bookings for one slot (a unique constraint), and the form says so kindly when a slot was just taken.",
+          "  - Demo: the same screens over the demo adapter (mock opening hours, some taken slots), marked as demo. No calendar sync and no payments.",
+        ]
+      : [
+          "- Bookings: a real booking front end, not a link. A service picker (the client's real services from the capture; sample durations and prices are marked as samples), a calendar of the coming weeks showing available days, time slots for the chosen day, a short details form (POST, validated with zod, honeypot, rate limited like the contact form) and a confirmation screen.",
+          `  - Demo: availability comes from lib/demo/booking (mock opening hours and some taken slots), the booking is held in server memory, and the confirmation says it is a demo booking. Live when BOOKING_URL is set (the adapter embeds or links the client's scheduler there, read on the server), or when BOOKING_PROVIDER=calcom and CALCOM_API_KEY are set (the adapter reads availability and creates bookings through the Cal.com API).`,
+          "  - Do not build a production booking engine: no real calendar sync, no payments. The demo is a realistic front end over mock data.",
+        ]
+    ).join("\n"),
+    crm: [
+      "- CRM: customers with a name, contact details, a status (lead, active or past) and dated notes added by the admin. A list with search and a status filter, and a customer page showing that customer's enquiries, quotes and bookings. A public enquiry creates the customer with the enquiry as their first note.",
+    ].join("\n"),
+    quotes: [
+      "- Quotes: the admin builds a quote for a customer from line items (description, quantity, unit price in cents). VAT at 15% and the ZAR totals are computed on the server only; the browser never sends a total. Statuses are draft, sent, accepted and declined, and the server enforces which changes are allowed.",
+      "  - Sending a quote gives it a customer-facing page at /quote/[token], reachable only by an unguessable token (at least 128 bits from crypto.randomBytes, never a sequential id), noindex, showing the line items and totals with Accept and Decline buttons that change its status.",
+      "  - A public quote request form creates the customer and a draft quote the admin sees. No payment or card fields anywhere.",
     ].join("\n"),
     newsletter: [
       "- Newsletter sign-up: an email form (POST, zod, honeypot, rate limited) with explicit consent wording: what they will receive, how often, and that they can unsubscribe at any time. No pre-ticked boxes.",
@@ -542,29 +700,34 @@ export function functionsBrief(run: RebuildRun, note?: string, findings?: string
     ].join("\n"),
   };
   const selectedInstructions = run.requiredFunctions.map((fn) => featureInstructions[fn]);
-  const goLive = run.requiredFunctions.map((fn) => `  | ${REBUILD_FUNCTION_LABEL[fn]} | Demo, Live or Not configured | ${LIVE_ENV[fn].length > 0 ? LIVE_ENV[fn].join(", ") : "None"} |`);
+  const goLive = [
+    ...run.requiredFunctions.map((fn) => `  | ${REBUILD_FUNCTION_LABEL[fn]} | Demo, Live or Not configured | ${(portal && fn === "booking" ? SUPABASE_ENV : LIVE_ENV[fn]).length > 0 ? (portal && fn === "booking" ? SUPABASE_ENV : LIVE_ENV[fn]).join(", ") : "None"} |`),
+    ...(portal ? [`  | Admin portal and database | Demo, Live or Not configured | ${SUPABASE_ENV.join(", ")} |`] : []),
+  ];
   return [
-    `Add the working features ${run.company}'s new website needs, build every one of them so it can be demonstrated, and test each one end to end.`,
+    software
+      ? `Build the software ${run.company} asked for, in the same site as its new website, and test every requirement end to end.`
+      : `Add the working features ${run.company}'s new website needs, build every one of them so it can be demonstrated, and test each one end to end.`,
     "",
     ...client(run),
     "",
-    "Features to build (all of them, in full; none is left out or marked coming soon):",
-    ...needed,
-    "",
+    ...(software ? [...softwareLines(run), ""] : []),
+    ...(needed.length > 0 ? [software ? "Site features also asked for (all of them, in full):" : "Features to build (all of them, in full; none is left out or marked coming soon):", ...needed, ""] : []),
     "Then everything else on the site that a visitor can use. Walk every page and list each interactive or data-backed component, asked for by name or not: search, filters, calculators, service finders, team directories, accordions, tabs, maps, downloads, sign-ups in the footer, anything the design shows. Each one is built to work, the same way as the features above: real logic over a provider adapter, with sample data in lib/demo/ until a key is supplied. If you would rather remove a component than build it, remove it from the page; nothing stays as decoration. A static list of a firm's real services, or a link to a real page, is not a component.",
     `Write ${INVENTORY_FILE} at the repository root, a JSON array with one entry per component: {"name":"Practice area finder","route":"/","selector":"[data-component=\\"practice-finder\\"]","mode":"demo","env":["SEARCH_API_KEY"]}. Put a matching data-component attribute on each component's outer element. mode is "live" if its variables are set, otherwise "demo"; env is empty if it needs no key. AgentOS opens each page, finds each component, presses every button, and submits each form against the local demo build with sample details.`,
     "",
     ...demoModeRules(),
+    ...(portal ? ["", ...adminPortalRules()] : []),
     "",
     "How:",
     ...selectedInstructions,
-    "- Add an `npm test` script (Vitest is fine) with tests for each feature's server-side logic: validation, honeypot, rate limit, the mode decision (live, demo, not-configured, including that production without credentials never reports success) and the demo and live success paths with the provider mocked.",
-    `- Write ${functionalityFile(run)}: a table with one row per feature (Feature, Mode: Demo, Live or Not configured, Status: Pass, Fail or Blocked, Journey tested, Evidence). A feature working end to end on sample data is Mode Demo, Status Pass. Then the steps to configure each provider. Be honest: anything you could not test is Blocked, with the reason.`,
+    `- Add an \`npm test\` script (Vitest is fine) with tests for each feature's server-side logic${portal ? " and the admin portal's (authorization on every route, the VAT and total arithmetic, a booking slot taken twice, the fail-closed production path)" : ""}: validation, honeypot, rate limit, the mode decision (live, demo, not-configured, including that production without credentials never reports success) and the demo and live success paths with the provider mocked.`,
+    `- Write ${functionalityFile(run)}: a table with one row per ${software ? `requirement of ${SOFTWARE_SPEC_FILE} and per site feature` : "feature"} (Feature, Mode: Demo, Live or Not configured, Status: Pass, Fail or Blocked, Journey tested, Evidence). A feature working end to end on sample data is Mode Demo, Status Pass. Then the steps to configure each provider. Be honest: anything you could not test is Blocked, with the reason.`,
     `- Write ${GO_LIVE_FILE} at the repository root: what each feature does today and what it needs to go live, as a table:`,
     "  | Feature | Mode on this preview | Environment variables to go live |",
     "  |---|---|---|",
     ...goLive,
-    "  Then, per feature, the exact steps to switch it to live (which account, which variable holds what), and a note that /admin/demo-inbox disappears once the site runs in production.",
+    `  Then, per feature, the exact steps to switch it to live (which account, which variable holds what)${portal ? ", including creating the Supabase project, running the migrations and creating the first admin user" : ", and a note that /admin/demo-inbox disappears once the site runs in production"}.`,
     "- Update sitemap.json if you add public routes, and serve the routes to crawlers too (app/sitemap.ts and app/robots.ts). Demo-only routes are never in either.",
     "- Never write placeholder text (\"TBC\", \"[office hours]\") on a public page, and never promise what the captured site does not: leave an unconfirmed detail out and list it as a client TODO in the report.",
     ...changeNote(note),

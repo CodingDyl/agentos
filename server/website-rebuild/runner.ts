@@ -13,7 +13,8 @@ import { BRAND_EXTENSION, buildBrandReport, chooseBrandImages, summariseColors, 
 import { captureSite, fetchRobots, withBrowserLoader, type CaptureResult } from "./capture";
 import { REPORT_DIR, buildManifest, buildSkippedReport, buildStructure, buildTranscript, reportFile } from "./reports";
 import { StageBlocked, type RunnerDeps, type StageContext, type StageHandler } from "./stage-kit";
-import { buildStage, functionsStage, heroStage, previewStage, researchStage } from "./stages";
+import { buildStage, functionsStage, heroStage, previewStage, researchStage, storyboardStage } from "./stages";
+import { attachReferencesToWorkspace, detachReferencesFromWorkspace } from "../taste/taste";
 import { isSkillEnabled } from "../skills/registry";
 import {
   blockStage,
@@ -78,11 +79,24 @@ export const defaultRunnerDeps: RunnerDeps = {
   },
 };
 
+/** Shows the run's chosen references to the workspace's workers. A failure is a warning on the run, never a blocker. */
+export async function attachRunReferences(runId: string, slug: string, assetIds: readonly string[], removed: readonly string[] = [], attach = attachReferencesToWorkspace): Promise<void> {
+  if (assetIds.length === 0 && removed.length === 0) return;
+  try {
+    await detachReferencesFromWorkspace(slug, removed);
+    const attached = await attach(slug, assetIds);
+    logEvent(runId, undefined, "info", `Attached ${attached.length} reference${attached.length === 1 ? "" : "s"} to the workspace.`);
+  } catch (error) {
+    logEvent(runId, undefined, "warning", `The references could not be attached to the workspace: ${error instanceof Error ? error.message : "unknown error"}.`);
+  }
+}
+
 const workspaceStage: StageHandler = async (context, deps) => {
   context.activity("Finding or creating the workspace");
   const { slug, reused } = await deps.ensureWorkspace(context.run);
   setRunField(context.run.id, "workspace_slug", slug);
   context.log(reused ? `Reusing the existing workspace ${slug}.` : `Created the workspace ${slug}.`);
+  await attachRunReferences(context.run.id, slug, context.run.referenceAssetIds, [], deps.attachReferences);
   return { summary: reused ? `Linked to the existing workspace ${slug}.` : `Workspace ${slug} created.`, artifactIds: [] };
 };
 
@@ -201,6 +215,7 @@ export const STAGE_HANDLERS: Record<RebuildStageId, StageHandler> = {
   workspace: workspaceStage,
   capture: captureStage,
   research: researchStage,
+  storyboard: storyboardStage,
   hero: heroStage,
   build: buildStage,
   functions: functionsStage,

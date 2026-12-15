@@ -46,17 +46,17 @@ function runFor(slug: string, statuses: Partial<Record<string, string>>) {
 
 describe("the delivery overview", () => {
   it("lists every workspace, with its run's state, waiting work first", () => {
-    runFor("harris-marcus", { workspace: "complete", capture: "complete", research: "complete", hero: "complete", build: "complete", functions: "awaiting_approval" });
+    runFor("harris-marcus", { workspace: "complete", capture: "complete", research: "complete", storyboard: "complete", hero: "complete", build: "complete", functions: "awaiting_approval" });
     runFor("bosch", { workspace: "complete", capture: "in_progress" });
     const rows = deliveryWorkspaces(projects, store.listRuns());
     assert.deepEqual(rows.map((row) => [row.slug, row.state]), [["harris-marcus", "needs_you"], ["bosch", "running"], ["acme", "not_started"]]);
     assert.equal(rows[0].stage, "functions");
-    assert.equal(rows[0].done, 5);
+    assert.equal(rows[0].done, 6);
     assert.equal(rows[2].runId, undefined);
   });
 
   it("queues reviews and blocked stages across workspaces, with the reviewer's verdict", () => {
-    const waiting = runFor("harris-marcus", { workspace: "complete", capture: "complete", research: "complete", hero: "complete", build: "complete" });
+    const waiting = runFor("harris-marcus", { workspace: "complete", capture: "complete", research: "complete", storyboard: "complete", hero: "complete", build: "complete" });
     store.rebuildDatabase().prepare("UPDATE stages SET status = 'not_started' WHERE run_id = ? AND stage = 'functions'").run(waiting.id);
     assert.equal(store.claimStage(waiting.id, "functions", "w"), true);
     store.completeStage(waiting.id, "functions", "w", "Codex worked on 3 features: 3 blocked.", [], { review: { ready: false, blockers: 1, majors: 4, minors: 2 } });

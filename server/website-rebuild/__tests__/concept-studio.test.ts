@@ -20,6 +20,7 @@ const metrics = (overrides: Partial<HeroMetrics> = {}): HeroMetrics => ({
   remoteRequests: [],
   errors: [],
   overflowX: false,
+  screens: 1,
   mediaCoverage: 0,
   media: [],
   canvasCoverage: 0,
@@ -122,6 +123,12 @@ describe("the rendered audit", () => {
     );
     const text = audit.failures.join("\n");
     for (const pattern of [/renders in "georgia"/, /fonts\.googleapis\.com/, /throws: boom/, /data-hero-cta/, /sideways at 390px/]) assert.match(text, pattern);
+  });
+
+  it("fails a hero that has grown into a full page", () => {
+    const tall = judgeConcepts([measured("concept-a", { screens: 6.4 })], assignments)[0].failures.join("\n");
+    assert.match(tall, /6\.4 screens tall, so it is a full page/);
+    assert.doesNotMatch(judgeConcepts([measured("concept-a", { screens: 1.2 })], assignments)[0].failures.join("\n"), /full page/);
   });
 
   it("fails a concept that is not its assigned composition or navigation", () => {

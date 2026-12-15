@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { currentStage, RebuildRunSchema, StageWorkerOptionsSchema, type BrandKitEdit, type PageNote, type PageNotesByRoute, type RebuildRun, type RebuildStageId, type RebuildStartInput } from "@shared/website-rebuild-types";
+import { currentStage, RebuildRunSchema, StageWorkerOptionsSchema, type BrandKitEdit, type PageNote, type PageNotesByRoute, type RebuildRun, type RebuildPlanInput, type RebuildStageId, type RebuildStartInput } from "@shared/website-rebuild-types";
 import { DeliveryOverviewSchema, type DeliveryStartInput } from "@shared/delivery-types";
 import { FeatureSettingsViewSchema, type FeatureSettingsInput } from "@shared/feature-settings-types";
 import { AgentOSRequestError } from "./client";
@@ -140,6 +140,11 @@ export function usePublishMotion(runId: string) {
 
 export function useStartRebuild() {
   return useRunMutation((input: RebuildStartInput) => call(base, RebuildRunSchema, input));
+}
+
+/** Changes what an existing run builds: mode, prompt, features and references. `startStoryboards` moves an older run into the storyboard stage. */
+export function usePlanRebuild(runId: string) {
+  return useRunMutation((input: RebuildPlanInput) => call(`${base}/${encodeURIComponent(runId)}/plan`, RebuildRunSchema, input));
 }
 
 /** Retry a blocked stage, optionally with another worker ("plan" goes back to the stage's usual order). */

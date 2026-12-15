@@ -178,8 +178,14 @@ function filesFor(objective: string): Record<string, string> {
   return {};
 }
 
+/** These tests are about the stages after the storyboard, so they use a run from before storyboards existed (it has no such stage). */
+function withoutStoryboard<T extends { id: string }>(run: T): T {
+  store.rebuildDatabase().prepare("DELETE FROM stages WHERE run_id = ? AND stage = 'storyboard'").run(run.id);
+  return run;
+}
+
 function newRun() {
-  return store.createOrReuseRun({
+  return withoutStoryboard(store.createOrReuseRun({
     prospectId: `p-${caseNumber}`,
     company: "Total Electric",
     websiteUrl: "https://total-electric.example",
@@ -189,7 +195,7 @@ function newRun() {
     requiredFunctions: ["contact_form"],
     designTemplate: "DESIGN.md",
     skillVersion: "1.1.0",
-  }).run;
+  }).run);
 }
 
 const status = (runId: string, stage: RebuildStageId) => store.readRun(runId).stages.find((entry) => entry.id === stage);
@@ -288,7 +294,7 @@ describe("a client with no website", () => {
         return "should not run";
       },
     });
-    const { run } = store.createOrReuseRun({ prospectId: `no-site-${caseNumber}`, company: "Total Electric", websiteUrl: "", targetMarket: "Homeowners", location: "Cape Town", conversionGoal: "Book a call-out", requiredFunctions: [], designTemplate: "DESIGN.md", skillVersion: "1.3.0" });
+    const run = withoutStoryboard(store.createOrReuseRun({ prospectId: `no-site-${caseNumber}`, company: "Total Electric", websiteUrl: "", targetMarket: "Homeowners", location: "Cape Town", conversionGoal: "Book a call-out", requiredFunctions: [], designTemplate: "DESIGN.md", skillVersion: "1.3.0" }).run);
     await advance(run.id, STAGE_HANDLERS, runnerDeps);
 
     assert.equal(status(run.id, "research")?.status, "complete", status(run.id, "research")?.blocker ?? "");
