@@ -849,7 +849,7 @@ async function contains(repoPath: string, commit: string, ancestor: string): Pro
  * A retry that copied the stored path forever would keep failing after the
  * folder moved, even once PROJECT.md pointed at the new checkout.
  */
-async function repoPathForRetry(previous: WorkerJob): Promise<string | undefined> {
+export async function repoPathForRetry(previous: WorkerJob): Promise<string | undefined> {
   if (previous.project) {
     const markdown = await readOptionalFile(`projects/${previous.project}/PROJECT.md`);
     const recorded = markdown ? parseRepositoryPath(markdown) : undefined;
@@ -867,7 +867,7 @@ function sameRepoPath(left?: string, right?: string): boolean {
  * Statuses that still have a process (or claim to). A retry stops these first
  * so it does not race the old run.
  */
-const IN_FLIGHT: readonly WorkerJobStatus[] = [
+export const IN_FLIGHT: readonly WorkerJobStatus[] = [
   "queued",
   "preparing",
   "running",

@@ -5,6 +5,7 @@ import type { WorkerJob } from "@shared/worker-types";
 import { CommandButton } from "@/components/os";
 import { useRetryWorkerJob } from "@/lib/agentos/queries";
 import { cn } from "@/lib/utils";
+import { heldNoteFor } from "./workers-model";
 
 /**
  * The way out of a review the worker cannot satisfy: change what it is asked
@@ -46,12 +47,13 @@ export function CriteriaRerun({ job }: { job: WorkerJob }) {
           disabled={criteria.length === 0 || retry.isPending}
           loading={retry.isPending}
           loadingLabel="Starting"
-          onClick={() => retry.mutate({ id: job.id, acceptanceCriteria: criteria }, { onSuccess: ({ job: next }) => void navigate(`/workers/jobs/${next.id}`) })}
+          onClick={() => retry.mutate({ id: job.id, acceptanceCriteria: criteria }, { onSuccess: ({ job: next }) => { if (next) void navigate(`/workers/jobs/${next.id}`); } })}
         >
           Re-run with these criteria
         </CommandButton>
       </div>
       {retry.error ? <p className="mt-2 text-[13px] text-os-danger">{retry.error.message}</p> : null}
+      {heldNoteFor(retry.data) ? <p role="status" className="mt-2 text-[13px] leading-5 text-os-muted">{heldNoteFor(retry.data)}</p> : null}
     </div>
   );
 }

@@ -635,6 +635,8 @@ export const RetryJobInputSchema = z.object({
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
   repoPath: z.string().max(1_000).optional(),
   fresh: z.boolean().optional(),
+  /** Start now even when another open job changes the same files. */
+  startAnyway: z.boolean().optional(),
 });
 
 export type RerunSetting = z.infer<typeof RerunSettingSchema>;
@@ -680,6 +682,29 @@ export const JobOverlapSchema = z.object({
 
 export const JobOverlapsResponseSchema = z.object({ overlaps: z.array(JobOverlapSchema) });
 
+/**
+ * A job held back because an open job in front of it will probably change the
+ * same files. Only what the page needs: the stored request stays on the server.
+ */
+export const HeldJobSchema = z.object({
+  id: z.string(),
+  createdAt: z.string(),
+  project: z.string(),
+  title: z.string(),
+  kind: z.enum(["start", "retry"]),
+  waitingOn: z.array(JobOverlapSchema),
+  /** Why the last attempt to start it was refused. */
+  error: z.string().optional(),
+});
+
+export const HeldJobsResponseSchema = z.object({ held: z.array(HeldJobSchema) });
+/** The 202 answer when a start or retry was held instead of started. */
+export const HeldJobResponseSchema = z.object({ held: HeldJobSchema });
+
+export type HeldJob = z.infer<typeof HeldJobSchema>;
+/** What a start or retry answers: the job that started, or the held job that will start later. */
+export type StartResult = { job: WorkerJob; held?: undefined } | { held: HeldJob; job?: undefined };
+export type HeldJobsResponse = z.infer<typeof HeldJobsResponseSchema>;
 export type JobOverlap = z.infer<typeof JobOverlapSchema>;
 export type JobOverlapsResponse = z.infer<typeof JobOverlapsResponseSchema>;
 

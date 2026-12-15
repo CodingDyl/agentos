@@ -26,7 +26,7 @@ import { RoutingControls } from "./routing-controls";
 import { optionLabel, parseSchemaInput } from "./route-policy-model";
 import { RoutingDecision } from "./routing-decision";
 import { VisualAcceptanceFields } from "./visual-acceptance-fields";
-import { visualAcceptanceProblem } from "./workers-model";
+import { heldNoteFor, visualAcceptanceProblem } from "./workers-model";
 
 export interface DelegateJobFormProps {
   /** Only workers that reported themselves available. */
@@ -218,7 +218,7 @@ export function DelegateJobForm({
         repoPath: repoPath.trim() || undefined,
         visualAcceptance: visualAcceptance?.enabled ? visualAcceptance : undefined,
       },
-      { onSuccess: (job) => navigate(`/workers/jobs/${job.id}`) },
+      { onSuccess: ({ job }) => { if (job) navigate(`/workers/jobs/${job.id}`); } },
     );
   };
 
@@ -243,7 +243,7 @@ export function DelegateJobForm({
         // question the operator answered no to, not a setting to carry along.
         visualAcceptance: visualAcceptance?.enabled ? visualAcceptance : undefined,
       },
-      { onSuccess: (job) => navigate(`/workers/jobs/${job.id}`) },
+      { onSuccess: ({ job }) => { if (job) navigate(`/workers/jobs/${job.id}`); } },
     );
   };
 
@@ -454,6 +454,11 @@ export function DelegateJobForm({
           project={project}
         />
 
+        {heldNoteFor(startJob.data) ? (
+          <p role="status" className="mt-5 text-[13px] leading-5 text-os-muted">
+            {heldNoteFor(startJob.data)}
+          </p>
+        ) : null}
         {failure ? (
           <p className="mt-5 text-[13px] leading-5 text-os-danger">{failure}</p>
         ) : null}

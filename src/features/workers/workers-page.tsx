@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { WorkerJob, WorkerSummary } from "@shared/worker-types";
+import type { HeldJob, WorkerJob, WorkerSummary } from "@shared/worker-types";
 import {
   AppShell,
   PageLoader,
@@ -16,14 +16,14 @@ import {
 } from "@/components/os";
 import { useNavigationItems } from "@/config/use-navigation";
 import { formatRelativeTime } from "@/lib/format";
-import { useWorkerJobs, useWorkers } from "@/lib/agentos/queries";
+import { useHeldJobs, useRemoveHeldJob, useStartHeldJob, useWorkerJobs, useWorkers } from "@/lib/agentos/queries";
 import { AgentChip } from "@/features/agents";
 import { DelegateJobForm } from "./delegate-job-form";
 import { GrokBotPanel } from "./grok-bot-panel";
 import { OllamaPanel } from "./ollama-panel";
 import { modelRouteLabel } from "@shared/model-routing-types";
 import { JobRunControls } from "./job-run-controls";
-import { formatDuration, isCancellable, isFinished, jobTitle, statusLabel, statusPill } from "./workers-model";
+import { filesList, formatDuration, isCancellable, isFinished, jobTitle, statusLabel, statusPill } from "./workers-model";
 
 const PAGE_PADDING =
   "mx-auto w-full max-w-[1400px] px-5 py-8 sm:px-8 lg:px-12 lg:py-12";
@@ -118,6 +118,8 @@ export function WorkersPage() {
             <Section label="Grok Bot (SSD workspace)" className="mt-12">
               <GrokBotPanel />
             </Section>
+
+            <HeldJobsSection />
 
             <Section
               label="Recent jobs"
@@ -324,6 +326,87 @@ function JobRow({ job }: { job: WorkerJob }) {
       ) : job.result?.summary ? (
         <p className="mt-3 max-w-[72ch] truncate text-[13px] leading-5 text-os-muted">
           {job.result.summary}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * Jobs held back because an open job in front changes the same files. Shown
+ * only when there are some. Each starts by itself when that job lands.
+ */
+function HeldJobsSection() {
+  const held = useHeldJobs();
+  const items = held.data ?? [];
+
+  if (items.length === 0) return null;
+
+  return (
+    <Section label="Held jobs" className="mt-12">
+      <HairlineCard className="overflow-hidden">
+        <ul className="divide-y divide-os-border">
+          {items.map((item) => (
+            <HeldJobRow key={item.id} item={item} />
+          ))}
+        </ul>
+      </HairlineCard>
+    </Section>
+  );
+}
+
+const HELD_BUTTON =
+  "os-focus-ring os-meta inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border border-os-border px-2.5 text-os-muted transition-colors duration-150 disabled:opacity-50";
+
+function HeldJobRow({ item }: { item: HeldJob }) {
+  const start = useStartHeldJob();
+  const remove = useRemoveHeldJob();
+  const first = item.waitingOn[0];
+  const busy = start.isPending || remove.isPending;
+  const failure = start.error?.message ?? remove.error?.message ?? item.error;
+
+  return (
+    <li className="min-w-0 px-5 py-4 md:px-6">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-[16px] leading-6 font-medium">{item.title}</h3>
+          {first ? (
+            <p className="mt-1.5 text-[13px] leading-5 text-os-muted">
+              Waits for{" "}
+              <Link
+                to={`/workers/jobs/${first.jobId}`}
+                className="os-focus-ring cursor-pointer rounded-sm text-foreground underline-offset-2 hover:underline"
+              >
+                {jobTitle(first.title)}
+              </Link>{" "}
+              ({filesList(first.files)})
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => start.mutate(item.id)}
+            className={`${HELD_BUTTON} hover:text-foreground`}
+          >
+            {start.isPending ? "Starting…" : "Start anyway"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => remove.mutate(item.id)}
+            className={`${HELD_BUTTON} hover:border-os-danger/50 hover:text-os-danger`}
+          >
+            {remove.isPending ? "Removing…" : "Remove"}
+          </button>
+        </div>
+      </div>
+
+      {failure ? (
+        <p role="alert" className="mt-2 max-w-[72ch] text-[13px] leading-5 text-os-danger">
+          {failure}
         </p>
       ) : null}
     </li>

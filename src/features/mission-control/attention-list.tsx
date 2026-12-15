@@ -17,6 +17,7 @@ import { useApproveOperatorRun } from "@/lib/agentos/operator";
 import { useDecideStage, useForcePreviewDeploy, useRecheckPreview, useRetryStage } from "@/lib/agentos/rebuilds";
 import { formatRelativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { heldNoteFor } from "@/features/workers/workers-model";
 import { attentionTag, inboxSourceLabel } from "./mission-control-model";
 
 /**
@@ -274,9 +275,13 @@ function RetryActions({
     retry.mutate(
       { id: jobId, ...(target ? { worker: target } : {}) },
       {
-        onSuccess: ({ job }) => {
+        onSuccess: (result) => {
+          if (!result.job) {
+            onRetried(heldNoteFor(result) ?? "Held until the job in front lands.");
+            return;
+          }
           onRetried(`Retrying on ${nameOf(target ?? worker)}.`);
-          void navigate(`/workers/jobs/${job.id}`);
+          void navigate(`/workers/jobs/${result.job.id}`);
         },
       },
     );
@@ -347,9 +352,13 @@ function RetryJobButton({ jobId, onRetried }: { jobId: string; onRetried: (messa
         disabled={retry.isPending}
         onClick={() =>
           retry.mutate(jobId, {
-            onSuccess: ({ job }) => {
+            onSuccess: (result) => {
+              if (!result.job) {
+                onRetried(heldNoteFor(result) ?? "Held until the job in front lands.");
+                return;
+              }
               onRetried("Retrying with current settings.");
-              void navigate(`/workers/jobs/${job.id}`);
+              void navigate(`/workers/jobs/${result.job.id}`);
             },
           })
         }

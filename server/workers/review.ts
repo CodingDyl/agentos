@@ -1010,6 +1010,17 @@ async function settleTask(job: WorkerJob): Promise<void> {
   else if (done.error) await record(job.id, "job.progress", `Could not mark the task done: ${done.error}`);
 
   await releaseQueuedTask(job);
+  await releaseHeldAfter(job.id);
+}
+
+/** Imported when needed: the hold module imports the job manager, which imports this one. */
+async function releaseHeldAfter(endedJobId: string): Promise<void> {
+  try {
+    const { releaseHeldJobs } = await import("./hold");
+    await releaseHeldJobs(endedJobId);
+  } catch (error) {
+    console.error("[agentos] could not release held jobs:", error);
+  }
 }
 
 /** Imported when needed: the overlap module imports this one. */
@@ -1346,6 +1357,8 @@ export async function rejectJob(
     project: job.project,
     metadata: { jobId },
   });
+
+  await releaseHeldAfter(jobId);
 
   return { ok: true, job: next };
 }
