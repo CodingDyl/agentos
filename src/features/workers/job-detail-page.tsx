@@ -57,13 +57,14 @@ import {
   useWorkers,
   useWorkerJobDiff,
   useWorkerJobIntegration,
+  useWorkerJobOverlaps,
 } from "@/lib/agentos/queries";
 import { formatRelativeTime } from "@/lib/format";
 import { DocumentList } from "@/features/projects/detail/document-list";
 import { cn } from "@/lib/utils";
 import { useJobEvents } from "./use-job-events";
 import { modelRouteLabel } from "@shared/model-routing-types";
-import { bySeverity, formatDuration, hasReviewableWork, isFinished, jobTitle, mergeConflictNote, needsPerson, statusLabel, statusPill, toSteps, type StepState, verdictLabel, verdictPill } from "./workers-model";
+import { bySeverity, formatDuration, hasReviewableWork, isFinished, jobTitle, mergeConflictNote, needsPerson, overlapFilesNote, statusLabel, statusPill, toSteps, type StepState, verdictLabel, verdictPill } from "./workers-model";
 
 const PAGE_PADDING =
   "mx-auto w-full max-w-[1400px] px-5 py-8 sm:px-8 lg:px-12 lg:py-12";
@@ -606,6 +607,7 @@ function ReviewStation({ job }: { job: WorkerJob }) {
   // Only asked when it could matter: the conditions describe a git repository,
   // and there is nothing to check before there is something to approve.
   const integration = useWorkerJobIntegration(job.id, passed && awaiting);
+  const overlaps = useWorkerJobOverlaps(job.id, job.status === "awaiting_review" || job.status === "changes_required");
 
   const changed = job.result?.changedFiles?.length ?? 0;
   const tests = job.result?.tests ?? [];
@@ -820,6 +822,28 @@ function ReviewStation({ job }: { job: WorkerJob }) {
                 {repository.data.detail}
               </p>
             ) : null}
+          </div>
+        ) : null}
+
+        {overlaps.data && overlaps.data.length > 0 ? (
+          <div className="mt-6 max-w-[72ch]">
+            <p className="os-meta text-os-subtle">Other waiting jobs change the same files</p>
+            <ul className="mt-2 space-y-1.5">
+              {overlaps.data.map((other) => (
+                <li key={other.jobId} className="text-[13px] leading-5 text-os-muted">
+                  <Link
+                    to={`/workers/jobs/${other.jobId}`}
+                    className="os-focus-ring cursor-pointer rounded-sm text-foreground underline-offset-2 hover:underline"
+                  >
+                    {jobTitle(other.title)}
+                  </Link>{" "}
+                  {overlapFilesNote(other.files)}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-[13px] leading-5 text-os-subtle">
+              Land one of them first. AgentOS then brings the others up to date.
+            </p>
           </div>
         ) : null}
 

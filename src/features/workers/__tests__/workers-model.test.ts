@@ -6,6 +6,7 @@ import {
   isFinished,
   isRetryable,
   mergeConflictNote,
+  overlapFilesNote,
   statusLabel,
   toSteps,
   visualAcceptanceProblem,
@@ -254,5 +255,16 @@ describe("the conflict note", () => {
   it("caps the list at five files", () => {
     const note = mergeConflictNote(["1", "2", "3", "4", "5", "6", "7"]);
     assert.match(note, /1, 2, 3, 4, 5 and 2 more/);
+  });
+});
+
+describe("the overlap note", () => {
+  it("lists up to three files", () => {
+    assert.equal(overlapFilesNote(["a.ts"]), "in a.ts");
+    assert.equal(overlapFilesNote(["a.ts", "b.ts", "c.ts"]), "in a.ts, b.ts, c.ts");
+  });
+
+  it("counts the rest", () => {
+    assert.equal(overlapFilesNote(["a", "b", "c", "d", "e"]), "in a, b, c and 2 more");
   });
 });

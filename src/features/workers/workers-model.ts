@@ -337,3 +337,10 @@ export function mergeConflictNote(files: readonly string[]): string {
   const more = files.length > 5 ? ` and ${files.length - 5} more` : "";
   return `Conflicts in ${shown}${more}. A short worker run will fix only those files, and the work is reviewed again.`;
 }
+
+/** "in a.ts, b.ts and 2 more": up to three files, then a count. */
+export function overlapFilesNote(files: readonly string[]): string {
+  const shown = files.slice(0, 3).join(", ");
+  const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+  return `in ${shown}${more}`;
+}
