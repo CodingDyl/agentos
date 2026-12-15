@@ -151,9 +151,28 @@ export const AgentsResponseSchema = z.object({
 });
 export type AgentsResponse = z.infer<typeof AgentsResponseSchema>;
 
+/** How often a specialist's decided work was approved without an owner correction. */
+export const AgentTrustSchema = z.object({
+  decided: z.number().int().nonnegative(),
+  approvedFirstTime: z.number().int().nonnegative(),
+  sentBack: z.number().int().nonnegative(),
+  rejected: z.number().int().nonnegative(),
+  window: z.number().int().positive(),
+});
+export type AgentTrust = z.infer<typeof AgentTrustSchema>;
+
+/** One job a person decided, and whether it went through without an owner correction. */
+export const AgentReviewedJobSchema = z.object({
+  job: AgentJobSummarySchema,
+  firstTime: z.boolean(),
+});
+export type AgentReviewedJob = z.infer<typeof AgentReviewedJobSchema>;
+
 export const AgentDetailResponseSchema = z.object({
   agent: AgentRecordSchema,
   spend: AgentSpendSchema,
+  trust: AgentTrustSchema,
+  reviewed: z.array(AgentReviewedJobSchema),
   jobs: z.array(AgentJobSummarySchema),
 });
 export type AgentDetailResponse = z.infer<typeof AgentDetailResponseSchema>;

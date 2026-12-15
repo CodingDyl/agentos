@@ -8,6 +8,8 @@ import {
   type AgentJobSummary,
   type AgentLesson,
   type AgentLessonPatch,
+  type AgentReviewedJob,
+  type AgentTrust,
 } from "@shared/agent-types";
 import { AppShell, PageLoader } from "@/components/os";
 import { PAPER_FOCUS, PAPER_INPUT, PaperButton, PaperCard, PaperSection, PaperStage, Tag } from "@/components/paper";
@@ -15,7 +17,7 @@ import { useNavigationItems } from "@/config/use-navigation";
 import { useAgent, useDeleteAgentLesson, usePatchAgent, useUpdateAgentLesson } from "@/lib/agentos/queries";
 import { cn } from "@/lib/utils";
 import { AgentForm } from "./agent-form";
-import { splitLessons } from "./agents-model";
+import { firstTimePercent, splitLessons, trustLabel } from "./agents-model";
 
 export function AgentProfilePage() {
   const navigationItems = useNavigationItems();
@@ -56,11 +58,16 @@ export function AgentProfilePage() {
                 </h1>
                 <p className="mt-2 text-[14px] text-paper-sage">{data.agent.role}</p>
                 <p className="mt-2 max-w-[72ch] text-[14px] leading-6 text-paper-char">{data.agent.mission}</p>
+                <p className="mt-2 max-w-[72ch] text-[13px] leading-5 text-paper-sage">{trustLabel(data.trust)}</p>
               </div>
             </header>
 
             <div className="mt-8 grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
               <div className="min-w-0 space-y-10">
+                <PaperSection label="First-time approval">
+                  <FirstTimeApproval trust={data.trust} reviewed={data.reviewed} />
+                </PaperSection>
+
                 <PaperSection label="Jobs" count={data.jobs.length}>
                   {data.jobs.length === 0 ? (
                     <p className="text-[14px] leading-6 text-paper-sage">No jobs on this agent yet.</p>
@@ -364,6 +371,31 @@ function LessonRow({
         </p>
       ) : null}
     </li>
+  );
+}
+
+function FirstTimeApproval({ trust, reviewed }: { trust: AgentTrust; reviewed: readonly AgentReviewedJob[] }) {
+  const percent = firstTimePercent(trust);
+  if (percent === null) return <p className="text-[14px] leading-6 text-paper-sage">No decided jobs yet.</p>;
+  return (
+    <div className="space-y-3">
+      <p className="text-[14px] leading-6 text-paper-moss">
+        <span className="text-[20px] font-semibold tabular-nums">{percent}%</span>{" "}
+        <span className="text-paper-sage">
+          · {trust.approvedFirstTime} first time of {trust.decided} reviewed
+        </span>
+      </p>
+      <ul className="divide-y divide-paper-stone rounded-md border border-paper-mist">
+        {reviewed.slice(0, 5).map(({ job, firstTime }) => (
+          <li key={job.id}>
+            <Link to={job.href} className={cn("flex items-start justify-between gap-4 px-4 py-3 hover:bg-paper-cream", PAPER_FOCUS)}>
+              <span className="block min-w-0 truncate text-[14px] text-paper-moss">{job.objective}</span>
+              <Tag tone={firstTime ? "green" : "muted"}>{firstTime ? "first time" : "not first time"}</Tag>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

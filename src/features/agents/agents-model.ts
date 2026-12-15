@@ -1,4 +1,16 @@
-import type { AgentLesson, AgentSummary } from "@shared/agent-types";
+import type { AgentLesson, AgentSummary, AgentTrust } from "@shared/agent-types";
+
+/** One line on how often this specialist's work is approved without a correction. */
+export function trustLabel(trust: AgentTrust): string {
+  if (trust.decided === 0) return "No decided jobs yet.";
+  const span = trust.decided === 1 ? "1 decided job" : `the last ${trust.decided} decided jobs`;
+  return `Approved first time: ${trust.approvedFirstTime} of ${span} · ${trust.sentBack} sent back · ${trust.rejected} rejected`;
+}
+
+/** Whole-number share approved first time, or null when nothing is decided (never 0%). */
+export function firstTimePercent(trust: AgentTrust): number | null {
+  return trust.decided === 0 ? null : Math.round((trust.approvedFirstTime / trust.decided) * 100);
+}
 
 export type AgentStatusFilter = "all" | "busy" | "idle";
 

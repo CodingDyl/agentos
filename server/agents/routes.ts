@@ -1,5 +1,6 @@
 import express from "express";
 import { AgentPatchSchema } from "../../shared/agent-types";
+import { readFriction } from "../friction/store";
 import {
   AgentStoreError,
   deleteAgentLesson,
@@ -9,6 +10,7 @@ import {
   updateAgentRecord,
 } from "./store";
 import { isOpenJob, jobSummary, jobsForAgent, spendForAgent } from "./spend";
+import { reviewedJobs, trustForAgent } from "./trust";
 
 /**
  * The specialist roster: list, detail, and edits.
@@ -62,9 +64,20 @@ agentsRouter.get("/:id", async (request, response) => {
       return;
     }
     const jobs = await jobsForAgent(agent.id);
+    let trust = trustForAgent([], []);
+    let reviewed: ReturnType<typeof reviewedJobs> = [];
+    try {
+      const corrections = (await readFriction()).filter((item) => item.kind === "correction");
+      trust = trustForAgent(jobs, corrections);
+      reviewed = reviewedJobs(jobs, corrections);
+    } catch (error) {
+      console.error("[agentos] trust could not be worked out:", error);
+    }
     response.json({
       agent,
       spend: await spendForAgent(agent, jobs),
+      trust,
+      reviewed,
       jobs: jobs.slice(0, 40).map(jobSummary),
     });
   } catch (error) {
