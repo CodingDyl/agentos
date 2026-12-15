@@ -58,6 +58,11 @@ export const AgentLessonPatchSchema = z.object({
 });
 export type AgentLessonPatch = z.infer<typeof AgentLessonPatchSchema>;
 
+/** What `PATCH /api/agents/:id/lessons/:lessonId` returns. */
+export const AgentLessonResponseSchema = z.object({ lesson: AgentLessonSchema });
+/** What `DELETE /api/agents/:id/lessons/:lessonId` returns. */
+export const AgentLessonDeleteResponseSchema = z.object({ ok: z.literal(true) });
+
 export const AgentRecordSchema = z.object({
   id: AgentIdSchema,
   name: z.string().trim().min(1).max(80),

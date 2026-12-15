@@ -188,6 +188,8 @@ import {
   getAgents,
   getAgent,
   patchAgent,
+  updateAgentLesson,
+  deleteAgentLesson,
   completeTask,
   finaliseDesignReview,
   generateDesigns,
@@ -228,7 +230,7 @@ import {
   verifyWorkerJobVisually,
 } from "./client";
 import type { WorkerJobRequest, WorkerJobStatus } from "@shared/worker-types";
-import type { AgentPatch } from "@shared/agent-types";
+import type { AgentLessonPatch, AgentPatch } from "@shared/agent-types";
 import type { RoutingMode } from "@shared/route-policy-types";
 import type { MilestoneTaskApproval, TaskDelegationApproval } from "@shared/delegation-types";
 
@@ -1159,6 +1161,34 @@ export function usePatchAgent(id: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: agentosKeys.agents() });
       void queryClient.invalidateQueries({ queryKey: agentosKeys.agent(id) });
+    },
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
+export function useUpdateAgentLesson(agentId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ lessonId, patch }: { lessonId: string; patch: AgentLessonPatch }) => updateAgentLesson(agentId, lessonId, patch),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.agents() });
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.agent(agentId) });
+    },
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
+export function useDeleteAgentLesson(agentId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (lessonId: string) => deleteAgentLesson(agentId, lessonId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.agents() });
+      void queryClient.invalidateQueries({ queryKey: agentosKeys.agent(agentId) });
     },
     networkMode: "always",
     retry: 0,

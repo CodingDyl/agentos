@@ -135,10 +135,15 @@ import {
 } from "@shared/worker-types";
 import {
   AgentDetailResponseSchema as RegistryAgentDetailSchema,
+  AgentLessonDeleteResponseSchema,
+  AgentLessonPatchSchema,
+  AgentLessonResponseSchema,
   AgentPatchSchema,
   AgentResponseSchema as RegistryAgentResponseSchema,
   AgentsResponseSchema,
   type AgentDetailResponse as RegistryAgentDetail,
+  type AgentLesson,
+  type AgentLessonPatch,
   type AgentPatch,
   type AgentResponse as RegistryAgentResponse,
   type AgentsResponse,
@@ -975,7 +980,36 @@ export function patchAgent(id: string, patch: AgentPatch): Promise<RegistryAgent
   );
 }
 
-export function getWorkerJobs(): Promise<{ jobs: WorkerJob[] }> {
+export function updateAgentLesson(agentId: string, lessonId: string, patch: AgentLessonPatch): Promise<{ lesson: AgentLesson }> {
+  const parsed = AgentLessonPatchSchema.safeParse(patch);
+  if (!parsed.success) {
+    return Promise.reject(new AgentOSRequestError(parsed.error.issues[0]?.message ?? "That lesson could not be read."));
+  }
+  return workerRequest(
+    `/api/agents/${encodeURIComponent(agentId)}/lessons/${encodeURIComponent(lessonId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(parsed.data),
+    },
+    (value) => AgentLessonResponseSchema.safeParse(value),
+  );
+}
+
+export function deleteAgentLesson(agentId: string, lessonId: string): Promise<{ ok: true }> {
+  // The router returns 415 for a non-GET request without a JSON body.
+  return workerRequest(
+    `/api/agents/${encodeURIComponent(agentId)}/lessons/${encodeURIComponent(lessonId)}`,
+    {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    },
+    (value) => AgentLessonDeleteResponseSchema.safeParse(value),
+  );
+}
+
+export function getWorkerJobs():Promise<{ jobs: WorkerJob[] }> {
   return readVault("/api/worker-jobs", (value) =>
     WorkerJobsResponseSchema.safeParse(value),
   );

@@ -1,12 +1,14 @@
 import { ArrowLeft } from "lucide-react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import type { AgentJobSummary } from "@shared/agent-types";
+import type { AgentJobSummary, AgentLesson } from "@shared/agent-types";
 import { AppShell, PageLoader } from "@/components/os";
-import { PAPER_FOCUS, PaperButton, PaperCard, PaperSection, PaperStage, Tag } from "@/components/paper";
+import { PAPER_FOCUS, PAPER_INPUT, PaperButton, PaperCard, PaperSection, PaperStage, Tag } from "@/components/paper";
 import { useNavigationItems } from "@/config/use-navigation";
-import { useAgent, usePatchAgent } from "@/lib/agentos/queries";
+import { useAgent, useDeleteAgentLesson, usePatchAgent, useUpdateAgentLesson } from "@/lib/agentos/queries";
 import { cn } from "@/lib/utils";
 import { AgentForm } from "./agent-form";
+import { splitLessons } from "./agents-model";
 
 export function AgentProfilePage() {
   const navigationItems = useNavigationItems();
@@ -72,6 +74,8 @@ export function AgentProfilePage() {
                     <p className="mt-2 whitespace-pre-wrap text-[14px] leading-6 text-paper-moss">{data.agent.memoryNotes}</p>
                   </PaperCard>
                 ) : null}
+
+                <LessonsSection agentId={data.agent.id} lessons={data.agent.lessons} />
               </div>
 
               <div className="min-w-0">
@@ -90,6 +94,162 @@ export function AgentProfilePage() {
         )}
       </PaperStage>
     </AppShell>
+  );
+}
+
+function LessonsSection({ agentId, lessons }: { agentId: string; lessons: readonly AgentLesson[] }) {
+  const update = useUpdateAgentLesson(agentId);
+  const remove = useDeleteAgentLesson(agentId);
+  const { proposed, active } = splitLessons(lessons);
+  const failure = update.error ?? remove.error;
+  const busy = update.isPending || remove.isPending;
+
+  return (
+    <PaperSection label="Lessons" count={lessons.length}>
+      {lessons.length === 0 ? (
+        <p className="text-[14px] leading-6 text-paper-sage">
+          No lessons yet. They come from the reasons you give when you send work back or reject it.
+        </p>
+      ) : (
+        <div className="space-y-6">
+          {proposed.length > 0 ? (
+            <div>
+              <h3 className="text-[13px] font-medium text-paper-char">Waiting for your OK</h3>
+              <ul className="mt-2 divide-y divide-paper-stone rounded-md border border-paper-mist">
+                {proposed.map((lesson) => (
+                  <LessonRow
+                    key={lesson.id}
+                    lesson={lesson}
+                    busy={busy}
+                    onSave={(text, done) => update.mutate({ lessonId: lesson.id, patch: { text, status: "active" } }, { onSuccess: done })}
+                    onKeep={() => update.mutate({ lessonId: lesson.id, patch: { status: "active" } })}
+                    onRemove={() => remove.mutate(lesson.id)}
+                  />
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {active.length > 0 ? (
+            <div>
+              {proposed.length > 0 ? <h3 className="text-[13px] font-medium text-paper-char">Active</h3> : null}
+              <ul className={cn("divide-y divide-paper-stone rounded-md border border-paper-mist", proposed.length > 0 && "mt-2")}>
+                {active.map((lesson) => (
+                  <LessonRow
+                    key={lesson.id}
+                    lesson={lesson}
+                    busy={busy}
+                    onSave={(text, done) => update.mutate({ lessonId: lesson.id, patch: { text } }, { onSuccess: done })}
+                    onRemove={() => remove.mutate(lesson.id)}
+                  />
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {failure ? (
+        <p role="alert" className="mt-3 text-[13px] leading-5 text-paper-flame">
+          {failure.message}
+        </p>
+      ) : null}
+    </PaperSection>
+  );
+}
+
+function LessonRow({
+  lesson,
+  busy,
+  onSave,
+  onKeep,
+  onRemove,
+}: {
+  lesson: AgentLesson;
+  busy: boolean;
+  /** Saves the edited text; `done` closes the editor once it has gone through. */
+  onSave: (text: string, done: () => void) => void;
+  /** Present only for a proposed lesson: approve it as written. */
+  onKeep?: () => void;
+  onRemove: () => void;
+}) {
+  const proposed = lesson.status === "proposed";
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(lesson.text);
+  const id = `lesson-${lesson.id}`;
+  const valid = text.trim().length >= 10 && text.trim().length <= 600;
+  const date = new Date(lesson.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+  return (
+    <li className="px-4 py-3">
+      {editing ? (
+        <div>
+          <label htmlFor={id} className="sr-only">
+            Lesson text
+          </label>
+          <textarea
+            id={id}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            rows={3}
+            maxLength={600}
+            className={cn(PAPER_INPUT, "w-full resize-y py-2", PAPER_FOCUS)}
+          />
+          <div className="mt-2 flex flex-wrap gap-2">
+            <PaperButton
+              variant="amber"
+              disabled={busy || !valid}
+              onClick={() => onSave(text.trim(), () => setEditing(false))}
+            >
+              {proposed ? "Save and keep" : "Save"}
+            </PaperButton>
+            <PaperButton
+              disabled={busy}
+              onClick={() => {
+                setText(lesson.text);
+                setEditing(false);
+              }}
+            >
+              Cancel
+            </PaperButton>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className="whitespace-pre-wrap text-[14px] leading-6 text-paper-moss">{lesson.text}</p>
+          <p className="mt-1 text-[13px] text-paper-sage">
+            {date}
+            {lesson.sourceJobId ? (
+              <>
+                {" · "}
+                <Link to={`/workers/jobs/${lesson.sourceJobId}`} className={cn("underline underline-offset-2 hover:text-paper-moss", PAPER_FOCUS)}>
+                  Source job
+                </Link>
+              </>
+            ) : null}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {proposed && onKeep ? (
+              <PaperButton variant="amber" disabled={busy} onClick={onKeep}>
+                Keep
+              </PaperButton>
+            ) : null}
+            <PaperButton
+              disabled={busy}
+              onClick={() => {
+                setText(lesson.text);
+                setEditing(true);
+              }}
+            >
+              Edit
+            </PaperButton>
+            <PaperButton variant="danger" disabled={busy} onClick={onRemove}>
+              {proposed ? "Dismiss" : "Delete"}
+            </PaperButton>
+          </div>
+        </>
+      )}
+    </li>
   );
 }
 
