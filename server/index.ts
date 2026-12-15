@@ -5,7 +5,7 @@ import express from "express";
 import { AutomationControlSchema, CuratorControlSchema } from "../shared/agentos-types";
 import { MailBulkRequestSchema, MailCorrectionSchema } from "../shared/mail-types";
 import { MailComposeRequestSchema, MailPolishRequestSchema, MailSendTagSchema } from "../shared/mail-compose-types";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import {
   ApplyMilestonePlanRequestSchema,
   BulkTaskActionSchema,
@@ -302,6 +302,7 @@ import {
   reviewJob,
 } from "./workers/review";
 import { jobOverlaps } from "./workers/overlap";
+import { holdRetryIfClashing, holdStartIfClashing, listHeldJobs, removeHeld, startHeldNow } from "./workers/hold";
 import {
   readVerification,
   readVerificationHistory,
@@ -314,7 +315,7 @@ import { workerPerformance } from "./workers/metrics";
 import { routeJob } from "./workers/router";
 import { WorkerRoutingDecisionSchema } from "../shared/worker-routing-types";
 import { RoutingModeSchema, TaskMetadataSchema } from "../shared/route-policy-types";
-import { ResolveConflictRequestSchema, RetryJobInputSchema, WorkerJobRequestSchema } from "../shared/worker-types";
+import { ResolveConflictRequestSchema, RetryJobInputSchema, WorkerJobRequestSchema, type WorkerJobRequest } from "../shared/worker-types";
 import {
   VisualAcceptanceContextSchema,
   type VisualAcceptanceContext,
@@ -2409,7 +2410,7 @@ app.post("/api/worker-jobs", async (request, response) => {
   }
 
   try {
-    const { job, error } = await startJob({
+    const request: WorkerJobRequest = {
       worker: body.worker ?? "mock",
       project: String(body.project),
       objective: String(body.objective),
@@ -2439,7 +2440,22 @@ app.post("/api/worker-jobs", async (request, response) => {
       modelOverride: typeof body.modelOverride === "string" ? body.modelOverride : undefined,
       effort: ["low", "medium", "high", "xhigh", "max"].includes(body.effort) ? body.effort : undefined,
       agentId: typeof body.agentId === "string" && body.agentId.trim() ? body.agentId.trim() : undefined,
-    });
+    };
+
+    // Held, not started, when an open job in front changes files this one names.
+    if (body.startAnyway !== true) {
+      try {
+        const held = await holdStartIfClashing(request);
+        if (held) {
+          response.status(202).json({ held });
+          return;
+        }
+      } catch (error) {
+        console.error("[agentos] clash check failed, starting anyway:", error);
+      }
+    }
+
+    const { job, error } = await startJob(request);
 
     if (!job) {
       response.status(400).json({ error });
@@ -2459,6 +2475,70 @@ app.get("/api/worker-jobs", async (_request, response) => {
   } catch (error) {
     console.error("[agentos] worker job listing failed:", error);
     response.status(500).json({ error: "Unable to list jobs" });
+  }
+});
+
+/**
+ * Held jobs. Registered before `GET /api/worker-jobs/:id` and the other
+ * `/api/worker-jobs/:id` routes: they would otherwise capture `held` as a job id.
+ * They sit under `/api/worker-jobs` so chat's `agentos_request` refuses every
+ * write here; starting a held job spends credits.
+ */
+app.get("/api/worker-jobs/held", async (_request, response) => {
+  try {
+    response.json({ held: await listHeldJobs() });
+  } catch (error) {
+    console.error("[agentos] held job listing failed:", error);
+    response.status(500).json({ error: "Unable to list held jobs" });
+  }
+});
+
+const HeldIdSchema = z.string().regex(/^held_[a-z0-9]+$/);
+
+/** Starts a held job now, whatever is in front of it. */
+app.post("/api/worker-jobs/held/:id/start", async (request, response) => {
+  if (!localWrite(request, response)) return;
+  const id = HeldIdSchema.safeParse(request.params.id);
+  if (!id.success || !z.object({}).strict().safeParse(request.body ?? {}).success) {
+    response.status(400).json({ error: "That request could not be read." });
+    return;
+  }
+
+  try {
+    const started = await startHeldNow(id.data);
+    if (started.notFound) {
+      response.status(404).json({ error: "Unknown held job" });
+      return;
+    }
+    if (!started.job) {
+      response.status(409).json({ error: started.error ?? "That job could not be started." });
+      return;
+    }
+    response.status(201).json({ job: started.job });
+  } catch (error) {
+    console.error("[agentos] starting a held job failed:", error);
+    response.status(500).json({ error: "Unable to start that held job" });
+  }
+});
+
+/** Drops a held job. Nothing starts. */
+app.delete("/api/worker-jobs/held/:id", async (request, response) => {
+  if (!localWrite(request, response)) return;
+  const id = HeldIdSchema.safeParse(request.params.id);
+  if (!id.success) {
+    response.status(404).json({ error: "Unknown held job" });
+    return;
+  }
+
+  try {
+    if (!(await removeHeld(id.data))) {
+      response.status(404).json({ error: "Unknown held job" });
+      return;
+    }
+    response.json({ ok: true });
+  } catch (error) {
+    console.error("[agentos] removing a held job failed:", error);
+    response.status(500).json({ error: "Unable to remove that held job" });
   }
 });
 
@@ -2570,6 +2650,19 @@ app.post("/api/worker-jobs/:id/retry", async (request, response) => {
     response.status(400).json({ error: "That retry could not be read." });
     return;
   }
+
+  try {
+    if (parsed.data.startAnyway !== true) {
+      const held = await holdRetryIfClashing(request.params.id, parsed.data);
+      if (held) {
+        response.status(202).json({ held });
+        return;
+      }
+    }
+  } catch (error) {
+    console.error("[agentos] clash check failed, retrying anyway:", error);
+  }
+
   const { job, error } = await retryJob(request.params.id, parsed.data);
 
   if (!job) {

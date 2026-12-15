@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import type { RetryJobInput, WorkerJob } from "@shared/worker-types";
 import { CommandButton, PageLoader, SectionLabel } from "@/components/os";
 import { useRerunPreview, useRetryWorkerJob, useWorkers } from "@/lib/agentos/queries";
+import { heldNoteFor } from "./workers-model";
 
 /**
  * Edit the brief, worker, and model, then start a new run that uses current
@@ -157,7 +158,7 @@ export function EditRerunPanel({ job, onClose }: { job: WorkerJob; onClose: () =
           onClick={() =>
             retry.mutate(
               { id: job.id, ...payload },
-              { onSuccess: ({ job: next }) => void navigate(`/workers/jobs/${next.id}`) },
+              { onSuccess: ({ job: next }) => { if (next) void navigate(`/workers/jobs/${next.id}`); } },
             )
           }
         >
@@ -171,6 +172,7 @@ export function EditRerunPanel({ job, onClose }: { job: WorkerJob; onClose: () =
         <p className="mt-2 text-[13px] text-os-danger">{preview.error.message}</p>
       ) : null}
       {retry.error ? <p className="mt-2 text-[13px] text-os-danger">{retry.error.message}</p> : null}
+      {heldNoteFor(retry.data) ? <p role="status" className="mt-2 text-[13px] leading-5 text-os-muted">{heldNoteFor(retry.data)}</p> : null}
     </div>
   );
 }

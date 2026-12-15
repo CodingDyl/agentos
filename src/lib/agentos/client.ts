@@ -118,6 +118,8 @@ import {
   type VisualVerificationResponse,
 } from "@shared/visual-verification-types";
 import {
+  HeldJobResponseSchema,
+  HeldJobsResponseSchema,
   IntegrationBlockerSchema,
   JobOverlapsResponseSchema,
   RerunPreviewSchema,
@@ -127,7 +129,9 @@ import {
   WorkerJobsResponseSchema,
   WorkersResponseSchema,
   type IntegrationBlocker,
+  type HeldJob,
   type JobOverlap,
+  type StartResult,
   type RerunPreview,
   type RetryJobInput,
   type WorkerDiff,
@@ -1451,8 +1455,19 @@ export function previewRoute(input: RoutePreviewInput): Promise<RoutePreviewResp
   );
 }
 
-/** Delegates one scoped job. The work itself is asynchronous. */
-export function startWorkerJob(request: WorkerJobRequest): Promise<WorkerJob> {
+/** Reads the answer to a start or retry: a job (201), or a held job (202). */
+function parseStartResult(value: unknown): { success: true; data: StartResult } | { success: false } {
+  const held = HeldJobResponseSchema.safeParse(value);
+  if (held.success) return { success: true, data: { held: held.data.held } };
+  const started = WorkerJobResponseSchema.safeParse(value);
+  return started.success ? { success: true, data: { job: started.data.job } } : { success: false };
+}
+
+/**
+ * Delegates one scoped job. The work itself is asynchronous. When an open job
+ * changes the same files, the answer is `held` and nothing has started yet.
+ */
+export function startWorkerJob(request: WorkerJobRequest & { startAnyway?: boolean }): Promise<StartResult> {
   return workerRequest(
     "/api/worker-jobs",
     {
@@ -1460,8 +1475,28 @@ export function startWorkerJob(request: WorkerJobRequest): Promise<WorkerJob> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
     },
+    parseStartResult,
+  );
+}
+
+/** Jobs held back because an open job in front changes the same files. */
+export async function getHeldJobs(): Promise<HeldJob[]> {
+  const result = await readVault("/api/worker-jobs/held", (value) => HeldJobsResponseSchema.safeParse(value));
+  return result.held;
+}
+
+/** Starts a held job now, whatever is in front of it. */
+export function startHeldJob(id: string): Promise<{ job: WorkerJob }> {
+  return workerRequest(
+    `/api/worker-jobs/held/${encodeURIComponent(id)}/start`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
     (value) => WorkerJobResponseSchema.safeParse(value),
-  ).then((response) => response.job);
+  );
+}
+
+/** Drops a held job. Nothing starts. */
+export function removeHeldJob(id: string): Promise<unknown> {
+  return workerRequest(`/api/worker-jobs/held/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function cancelWorkerJob(id: string): Promise<unknown> {
@@ -2347,7 +2382,7 @@ export async function draftMilestoneReviewWithHermes(slug: string, id: string): 
 export function retryWorkerJob(
   id: string,
   input?: string | RetryJobInput,
-): Promise<{ job: WorkerJob }> {
+): Promise<StartResult> {
   const body: RetryJobInput | undefined =
     typeof input === "string" ? { worker: input as RetryJobInput["worker"] } : input;
   const hasBody = Boolean(body && Object.values(body).some((value) => value !== undefined));
@@ -2356,7 +2391,7 @@ export function retryWorkerJob(
     hasBody
       ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
       : { method: "POST" },
-    (value) => WorkerJobResponseSchema.safeParse(value),
+    parseStartResult,
   );
 }
 

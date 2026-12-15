@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  filesList,
   formatDuration,
+  heldNote,
+  heldNoteFor,
   isCancellable,
   isFinished,
   isRetryable,
@@ -266,5 +269,27 @@ describe("the overlap note", () => {
 
   it("counts the rest", () => {
     assert.equal(overlapFilesNote(["a", "b", "c", "d", "e"]), "in a, b, c and 2 more");
+  });
+});
+
+describe("held job notes", () => {
+  it("lists up to three files and counts the rest", () => {
+    assert.equal(filesList(["a.ts"]), "a.ts");
+    assert.equal(filesList(["a", "b", "c"]), "a, b, c");
+    assert.equal(filesList(["a", "b", "c", "d", "e"]), "a, b, c and 2 more");
+  });
+
+  it("says which job is in front and when this one starts", () => {
+    assert.equal(
+      heldNote([{ title: "Fix the form", files: ["a.ts", "b.ts"] }, { title: "Other", files: ["c.ts"] }]),
+      "Held. Fix the form changes the same files (a.ts, b.ts). This job starts when that one lands.",
+    );
+    assert.equal(heldNote([]), "Held. This job starts when the job in front of it lands.");
+  });
+
+  it("gives a note only when the answer was held", () => {
+    assert.equal(heldNoteFor(undefined), undefined);
+    assert.equal(heldNoteFor({}), undefined);
+    assert.match(heldNoteFor({ held: { waitingOn: [{ title: "T", files: ["x.ts"] }] } }) ?? "", /^Held\. T changes the same files \(x\.ts\)/);
   });
 });

@@ -6,7 +6,7 @@ import { CommandButton } from "@/components/os";
 import { useCancelWorkerJob, useRetryWorkerJob, useWorkerJob } from "@/lib/agentos/queries";
 import { cn } from "@/lib/utils";
 import { EditRerunPanel } from "./edit-rerun-panel";
-import { isCancellable, isFinished, isRetryable } from "./workers-model";
+import { heldNoteFor, isCancellable, isFinished, isRetryable } from "./workers-model";
 
 /**
  * Cancel, retry, and edit-and-rerun, for any job the operator owns.
@@ -33,7 +33,9 @@ export function JobRunControls({
 
   const startRetry = () =>
     retry.mutate(job.id, {
-      onSuccess: ({ job: next }) => void navigate(`/workers/jobs/${next.id}`),
+      onSuccess: ({ job: next }) => {
+        if (next) void navigate(`/workers/jobs/${next.id}`);
+      },
     });
 
   const compact = density === "compact";
@@ -141,6 +143,12 @@ export function JobRunControls({
       {retry.error ? (
         <p className="mt-2 text-[13px] leading-4 text-os-danger" role="alert">
           {retry.error.message}
+        </p>
+      ) : null}
+
+      {heldNoteFor(retry.data) ? (
+        <p role="status" className="mt-2 text-[13px] leading-5 text-os-muted">
+          {heldNoteFor(retry.data)}
         </p>
       ) : null}
 

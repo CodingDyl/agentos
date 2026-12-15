@@ -21,7 +21,7 @@ import {
   setMilestoneCriterion,
   type MilestoneAction,
 } from "./client";
-import { getRerunPreview, retryWorkerJob, unstickTaskJob } from "./client";
+import { getHeldJobs, getRerunPreview, removeHeldJob, retryWorkerJob, startHeldJob, unstickTaskJob } from "./client";
 import type { RetryJobInput } from "@shared/worker-types";
 import {
   clearMailCorrection,
@@ -1676,6 +1676,40 @@ export function useStartWorkerJob() {
   return useMutation({
     mutationFn: startWorkerJob,
     // Settled, not just success: a refused action (the job moved on) must show where it is now.
+    onSettled: refresh,
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
+/** Jobs held back until an open job that changes the same files lands. Under the jobs key, so every job refresh reloads it. */
+export function useHeldJobs() {
+  return useQuery({
+    queryKey: [...agentosKeys.workerJobs(), "held"],
+    queryFn: getHeldJobs,
+    staleTime: 5_000,
+    retry: 1,
+    networkMode: "always",
+  });
+}
+
+export function useStartHeldJob() {
+  const refresh = useJobRefresh();
+
+  return useMutation({
+    mutationFn: (id: string) => startHeldJob(id),
+    // Settled: a refusal keeps the item and shows its reason, so the list must reload either way.
+    onSettled: refresh,
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
+export function useRemoveHeldJob() {
+  const refresh = useJobRefresh();
+
+  return useMutation({
+    mutationFn: (id: string) => removeHeldJob(id),
     onSettled: refresh,
     networkMode: "always",
     retry: 0,

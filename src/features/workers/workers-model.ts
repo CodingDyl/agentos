@@ -344,3 +344,22 @@ export function overlapFilesNote(files: readonly string[]): string {
   const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
   return `in ${shown}${more}`;
 }
+
+/** "a.ts, b.ts and 2 more": up to three files, then a count. */
+export function filesList(files: readonly string[]): string {
+  const shown = files.slice(0, 3).join(", ");
+  const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+  return `${shown}${more}`;
+}
+
+/** What a person is told when a start or retry was held instead of started. */
+export function heldNote(waitingOn: readonly { title: string; files: readonly string[] }[]): string {
+  const first = waitingOn[0];
+  if (!first) return "Held. This job starts when the job in front of it lands.";
+  return `Held. ${first.title} changes the same files (${filesList(first.files)}). This job starts when that one lands.`;
+}
+
+/** The note for the answer to a start or retry, or nothing when the job started. */
+export function heldNoteFor(result: { held?: { waitingOn: readonly { title: string; files: readonly string[] }[] } } | undefined): string | undefined {
+  return result?.held ? heldNote(result.held.waitingOn) : undefined;
+}

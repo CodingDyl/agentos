@@ -64,7 +64,7 @@ import { DocumentList } from "@/features/projects/detail/document-list";
 import { cn } from "@/lib/utils";
 import { useJobEvents } from "./use-job-events";
 import { modelRouteLabel } from "@shared/model-routing-types";
-import { bySeverity, formatDuration, hasReviewableWork, isFinished, jobTitle, mergeConflictNote, needsPerson, overlapFilesNote, statusLabel, statusPill, toSteps, type StepState, verdictLabel, verdictPill } from "./workers-model";
+import { bySeverity, formatDuration, hasReviewableWork, heldNoteFor, isFinished, jobTitle, mergeConflictNote, needsPerson, overlapFilesNote, statusLabel, statusPill, toSteps, type StepState, verdictLabel, verdictPill } from "./workers-model";
 
 const PAGE_PADDING =
   "mx-auto w-full max-w-[1400px] px-5 py-8 sm:px-8 lg:px-12 lg:py-12";
@@ -672,7 +672,7 @@ function ReviewStation({ job }: { job: WorkerJob }) {
         // Deliberately not "rebase". The reviewed tree cannot be applied to a
         // base it was never reviewed against, so the offer is a fresh run.
         // The old job is closed once the new one starts, so go and watch the new one.
-        return { label: "Re-run on the new base", run: () => retry.mutate(job.id, { onSuccess: ({ job: next }) => void navigate(`/workers/jobs/${next.id}`) }) };
+        return { label: "Re-run on the new base", run: () => retry.mutate(job.id, { onSuccess: ({ job: next }) => { if (next) void navigate(`/workers/jobs/${next.id}`); } }) };
       default:
         return null;
     }
@@ -799,7 +799,7 @@ function ReviewStation({ job }: { job: WorkerJob }) {
                     {blocker.cure?.kind === "update" ? (
                       <button
                         type="button"
-                        onClick={() => retry.mutate(job.id, { onSuccess: ({ job: next }) => void navigate(`/workers/jobs/${next.id}`) })}
+                        onClick={() => retry.mutate(job.id, { onSuccess: ({ job: next }) => { if (next) void navigate(`/workers/jobs/${next.id}`); } })}
                         disabled={retry.isPending || update.isPending || resolve.isPending}
                         className="os-focus-ring os-meta shrink-0 cursor-pointer rounded-sm text-os-subtle hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
                       >
@@ -852,6 +852,12 @@ function ReviewStation({ job }: { job: WorkerJob }) {
         {failure ? (
           <p className="mt-5 max-w-[72ch] text-[13px] leading-5 text-os-danger">
             {failure instanceof Error ? failure.message : "That action failed."}
+          </p>
+        ) : null}
+
+        {heldNoteFor(retry.data) ? (
+          <p role="status" className="mt-5 max-w-[72ch] text-[13px] leading-5 text-os-muted">
+            {heldNoteFor(retry.data)}
           </p>
         ) : null}
 
