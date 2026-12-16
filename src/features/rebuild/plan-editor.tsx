@@ -28,7 +28,7 @@ export function PlanEditor({ run }: { run: RebuildRun }) {
         <div className="flex flex-wrap items-center gap-3">
           {saved && !open ? (
             <span role="status" className="inline-flex items-center gap-1 text-[13px] text-paper-green">
-              <CheckCircle2 className="size-3.5" aria-hidden="true" /> Plan saved.
+              <CheckCircle2 className="size-3.5" aria-hidden="true" /> {state.canStartStoryboards ? "Plan saved. Nothing has started yet." : "Plan saved."}
             </span>
           ) : null}
           <PaperButton aria-expanded={open} disabled={!state.allowed} onClick={() => { setSaved(false); setOpen((value) => !value); }}>
@@ -67,29 +67,27 @@ function PlanForm({ run, canStartStoryboards, storyboardReason, onDone, onCancel
         </p>
       ) : null}
       <p className="max-w-[75ch] text-[13px] leading-5 text-paper-sage">Changes apply to work that has not run yet. Anything already made stays as it is until that stage is redone.</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <PaperButton type="submit" variant="amber" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Save the plan"}
-        </PaperButton>
-        <PaperButton onClick={onCancel} disabled={save.isPending}>
-          Cancel
-        </PaperButton>
-      </div>
       {canStartStoryboards ? (
-        <div className="grid gap-2 border-t border-paper-mist pt-4">
-          <h3 className="text-[14px] leading-5 font-semibold text-paper-moss">Start again from storyboards</h3>
-          <p className="max-w-[75ch] text-[13px] leading-5 text-paper-char">
-            This run was started before storyboards. Saves the plan above, then draws three storyboards before the hero is designed. Kept: the capture, the research, any hero concepts already made and your notes on them. Nothing is deleted.
-          </p>
-          <div>
-            <PaperButton disabled={save.isPending} onClick={() => submit(true)}>
-              Start again from storyboards
-            </PaperButton>
-          </div>
-        </div>
+        <p className="max-w-[75ch] text-[13px] leading-5 text-paper-char">
+          This run was started before storyboards. Starting again saves the plan above, then draws three storyboards before the hero is designed. Kept: the capture, the research, any hero concepts already made and your notes on them. Nothing is deleted.
+        </p>
       ) : storyboardReason ? (
         <p className="text-[13px] leading-5 text-paper-sage">Storyboards: {storyboardReason}</p>
       ) : null}
+      <div className="flex flex-wrap items-center gap-3">
+        {/* Not the submit button: Enter in a field saves, it never starts a job. */}
+        {canStartStoryboards ? (
+          <PaperButton variant="amber" disabled={save.isPending} onClick={() => submit(true)}>
+            Start again from storyboards
+          </PaperButton>
+        ) : null}
+        <PaperButton type="submit" variant={canStartStoryboards ? "ghost" : "amber"} disabled={save.isPending}>
+          {save.isPending ? "Saving…" : canStartStoryboards ? "Save the plan only" : "Save the plan"}
+        </PaperButton>
+        <PaperButton variant="quiet" onClick={onCancel} disabled={save.isPending}>
+          Cancel
+        </PaperButton>
+      </div>
     </form>
   );
 }

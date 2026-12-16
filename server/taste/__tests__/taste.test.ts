@@ -97,7 +97,7 @@ describe("adding a URL", () => {
     let opened = 0;
     taste.tasteDeps.capture = async () => {
       opened += 1;
-      return undefined;
+      return { reason: "opened" };
     };
     try {
       for (const url of ["http://127.0.0.1/", "http://192.168.1.4/admin", "http://localhost/", "file:///etc/passwd", "https://intranet.local/"]) {
@@ -132,11 +132,11 @@ describe("adding a URL", () => {
     }
   });
 
-  it("says so when the page could not be photographed", async () => {
+  it("says why when the page could not be photographed", async () => {
     const original = taste.tasteDeps.capture;
-    taste.tasteDeps.capture = async () => undefined;
+    taste.tasteDeps.capture = async () => ({ reason: "the site blocks automatic visits" });
     try {
-      await assert.rejects(taste.addUrlReference({ url: "https://example.com/" }), (error: unknown) => error instanceof taste.TasteError && error.status === 422);
+      await assert.rejects(taste.addUrlReference({ url: "https://example.com/" }), (error: unknown) => error instanceof taste.TasteError && error.status === 422 && /^example\.com could not be photographed: the site blocks automatic visits\./.test(error.message));
     } finally {
       taste.tasteDeps.capture = original;
     }

@@ -38,10 +38,13 @@ const SNIPPET_PROMPT_CHARS = 4_000;
 
 /** Swapped in tests, so no test ever launches a browser. */
 export const tasteDeps = {
-  /** A PNG of the page, or nothing when it could not be photographed. */
-  capture: async (url: string): Promise<Buffer | undefined> => {
-    const [shot] = await captureReferences([{ label: new URL(url).hostname, url }]);
-    return shot ? fs.readFile(shot.file) : undefined;
+  /** A PNG of the page, or the reason there is none. */
+  capture: async (url: string): Promise<Buffer | { reason: string }> => {
+    let reason = "the page did not open";
+    const [shot] = await captureReferences([{ label: new URL(url).hostname, url }], (_message, why) => {
+      reason = why;
+    });
+    return shot ? fs.readFile(shot.file) : { reason };
   },
 };
 
@@ -65,7 +68,7 @@ export async function addUrlReference(input: { url: string; notes?: string; tags
   }
 
   const shot = await tasteDeps.capture(url.href);
-  if (!shot) throw new TasteError(422, "That page could not be photographed. Save a screenshot of it and drop that in instead.");
+  if (!Buffer.isBuffer(shot)) throw new TasteError(422, `${url.hostname} could not be photographed: ${shot.reason}. Save a screenshot of it and drop that in instead.`);
 
   const id = randomUUID();
   const stored = await storeImage(id, ".png", shot);
