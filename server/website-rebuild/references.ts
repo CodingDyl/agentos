@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { Page } from "@playwright/test";
 import { uiStateDir } from "../agentos/session-store";
 
 /**
@@ -22,6 +23,8 @@ const MAX_AGE_MS = 14 * 24 * 60 * 60_000;
 const BOT_WALL = /security verification|verify you are human|you have been blocked|access denied|checking your browser|just a moment/i;
 /** Long enough for a site's preloader to finish, which is most of the award-winning ones. */
 const SETTLE_MS = 6_000;
+/** The button that says no on a cookie screen. Never one that accepts. */
+export const REJECT_COOKIES = /^(reject|decline|refuse|deny)\b|\b(only|strictly) (necessary|essential)\b|\b(necessary|essential)( cookies)? only\b|^continue without accepting/i;
 
 export const referencesDir = () => path.join(uiStateDir(), "design-references");
 const referenceFile = (url: string) => path.join(referencesDir(), `${url.replace(/^https?:\/\//, "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase()}.png`);
@@ -49,12 +52,37 @@ const DOMINANT_SHARE = `(async (src) => {
   return Math.max(...counts.values()) / (64 * 40);
 })`;
 
+/** Why a page was skipped, in words the owner can act on. */
+function skipReason(error: unknown): string {
+  const message = error instanceof Error ? error.message.split("\n")[0] : "unknown error";
+  if (/timeout/i.test(message)) return "the page took too long to open";
+  return message.startsWith("page.goto") ? "the page did not open" : message;
+}
+
+/** One page's picture. Throws the reason when there is nothing worth keeping. */
+export async function photographPage(page: Pick<Page, "goto" | "waitForTimeout" | "evaluate" | "screenshot" | "getByRole">, url: string): Promise<Buffer> {
+  await page.goto(url, { waitUntil: "load", timeout: 30_000 });
+  await page.waitForTimeout(SETTLE_MS);
+  const text = String(await page.evaluate("document.body ? document.body.innerText.slice(0, 2000) : ''"));
+  if (BOT_WALL.test(text)) throw new Error("the site blocks automatic visits");
+  // Some sites show nothing but a cookie screen until it is answered.
+  const reject = page.getByRole("button", { name: REJECT_COOKIES }).first();
+  if (await reject.isVisible()) {
+    const answered = await reject.click({ timeout: 3_000 }).then(() => true, () => false);
+    if (answered) await page.waitForTimeout(SETTLE_MS);
+  }
+  const shot = await page.screenshot({ type: "png" });
+  const dominantShare = Number(await page.evaluate(`${DOMINANT_SHARE}("data:image/png;base64,${shot.toString("base64")}")`));
+  if (looksBlank({ dominantShare })) throw new Error("only a loading screen or an empty page showed");
+  return shot;
+}
+
 /**
  * Photographs each page that does not have a recent picture. A page that fails,
  * sits behind a bot wall or shows only its preloader is skipped: the concept
  * loses a reference, not its run.
  */
-export async function captureReferences(targets: readonly ReferenceTarget[], log: (message: string) => void = () => undefined): Promise<CapturedReference[]> {
+export async function captureReferences(targets: readonly ReferenceTarget[], log: (message: string, reason: string) => void = () => undefined): Promise<CapturedReference[]> {
   await fs.mkdir(referencesDir(), { recursive: true });
   const unique = [...new Map(targets.map((target) => [target.url, target])).values()];
   const stale: ReferenceTarget[] = [];
@@ -75,18 +103,13 @@ export async function captureReferences(targets: readonly ReferenceTarget[], log
         const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
         const page = await context.newPage();
         try {
-          await page.goto(target.url, { waitUntil: "load", timeout: 30_000 });
-          await page.waitForTimeout(SETTLE_MS);
-          const text = String(await page.evaluate("document.body ? document.body.innerText.slice(0, 2000) : ''"));
-          if (BOT_WALL.test(text)) throw new Error("a bot wall answered");
-          const shot = await page.screenshot({ type: "png" });
-          const dominantShare = Number(await page.evaluate(`${DOMINANT_SHARE}("data:image/png;base64,${shot.toString("base64")}")`));
-          if (looksBlank({ dominantShare })) throw new Error("only a preloader or an empty page showed");
+          const shot = await photographPage(page, target.url);
           const file = referenceFile(target.url);
           await fs.writeFile(file, shot);
           captured.push({ ...target, file });
         } catch (error) {
-          log(`Reference ${target.label} was skipped: ${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}.`);
+          const reason = skipReason(error);
+          log(`Reference ${target.label} was skipped: ${reason}.`, reason);
         } finally {
           await context.close();
         }

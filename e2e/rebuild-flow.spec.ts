@@ -200,11 +200,15 @@ test.describe("change the plan", () => {
     await form.getByRole("radio", { name: /CRM, quotes or bookings/ }).check();
     await form.getByLabel("CRM", { exact: true }).uncheck();
     await form.getByRole("button", { name: "Save the plan" }).click();
-    await expect(page.getByText("Plan saved.")).toBeVisible();
+    await expect(page.getByText("Plan saved. Nothing has started yet.")).toBeVisible();
     expect(posts[0]).toMatchObject({ path: "/plan", body: { buildMode: "website_crm", requiredFunctions: ["contact_form", "quotes", "booking"], startStoryboards: false } });
 
     await page.getByRole("button", { name: "Change the plan" }).click();
     await expect(page.getByText(/Kept: the capture, the research, any hero concepts already made and your notes on them/)).toBeVisible();
+    // Starting is the one filled button, ahead of the save that starts nothing.
+    const fill = (name: string) => page.getByRole("button", { name }).evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(await fill("Start again from storyboards")).not.toBe(await fill("Save the plan only"));
+    await expect(form.getByRole("button", { name: /^(Start again from storyboards|Save the plan only|Cancel)$/ })).toHaveText(["Start again from storyboards", "Save the plan only", "Cancel"]);
     await page.getByRole("button", { name: "Start again from storyboards" }).click();
     expect(posts[1].body).toMatchObject({ startStoryboards: true, buildMode: "website_crm" });
     await expect(page.getByRole("heading", { name: /Storyboards/ })).toBeVisible();
