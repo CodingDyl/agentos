@@ -113,6 +113,8 @@ export async function generationCapability(): Promise<GenerationCapabilityResult
 export interface RenderOptions {
   prompt: string;
   aspectRatio?: AspectRatio;
+  /** Shape, resolution and file flags, already worked out by `renderFlags`. */
+  flags?: readonly string[];
   /** Absolute paths, already resolved from library asset ids. */
   referencePaths?: string[];
   /** Higgsfield job type. The configured default when absent. */
@@ -121,7 +123,7 @@ export interface RenderOptions {
   kind?: "image" | "video";
 }
 
-const IMAGE_URL = /\.(png|jpe?g|webp|gif|avif)(\?|$)/i;
+const IMAGE_URL = /\.(png|jpe?g|webp|gif|avif|svg)(\?|$)/i;
 const VIDEO_URL = /\.(mp4|webm|mov)(\?|$)/i;
 
 /**
@@ -221,6 +223,8 @@ export function buildRenderArgs(options: RenderOptions): string[] {
   if (options.aspectRatio) {
     args.push("--aspect_ratio", options.aspectRatio);
   }
+
+  args.push(...(options.flags ?? []));
 
   // Repeated, which is how the CLI takes an array. Paths come from the
   // library, never from the browser.

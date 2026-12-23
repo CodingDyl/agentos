@@ -45,6 +45,15 @@ export function sourceFromAsset(asset: Pick<DesignAsset, "url" | "filename" | "p
   };
 }
 
+/** One square image as every icon file a website needs, zipped by the server. */
+export function faviconPackSource(asset: Pick<DesignAsset, "id" | "filename">): DownloadSource {
+  return {
+    url: `/api/designs/download/favicon/${asset.id}`,
+    title: `favicon ${asset.filename}`,
+    filename: "favicon-pack.zip",
+  };
+}
+
 export function originalMediaUrl(url: string): string {
   if (url.startsWith("data:") || url.startsWith("blob:")) return url;
 

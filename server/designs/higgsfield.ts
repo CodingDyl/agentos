@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { ModelParams } from "../../shared/creative-formats";
 import type {
   HiggsfieldAccount,
   HiggsfieldModel,
@@ -136,6 +137,41 @@ export async function listModels(): Promise<HiggsfieldModel[]> {
 /** Forgets the cached catalogue. For tests. */
 export function resetModelCache(): void {
   catalogue = undefined;
+  paramsCache.clear();
+}
+
+const paramsCache = new Map<string, { at: number; params: ModelParams }>();
+
+/** Reads what a model accepts out of `model get`'s parameter list. */
+export function readModelParams(payload: unknown): ModelParams {
+  const params = (payload as { params?: { name?: string; enum?: unknown[] }[] } | null)?.params;
+  const list = Array.isArray(params) ? params : [];
+  const options = (name: string) =>
+    (list.find((param) => param.name === name)?.enum ?? []).filter((entry): entry is string => typeof entry === "string");
+
+  return {
+    aspectRatios: options("aspect_ratio"),
+    resolutions: options("resolution"),
+    transparent: options("background").includes("transparent"),
+    references: list.some((param) => param.name === "image_references"),
+  };
+}
+
+/** What one model accepts, or `undefined` when the CLI would not say. */
+export async function modelParams(model: string): Promise<ModelParams | undefined> {
+  // The id becomes a command argument, so it must not be able to pass for a flag.
+  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(model)) return undefined;
+
+  const cached = paramsCache.get(model);
+  if (cached && Date.now() - cached.at < CATALOGUE_TTL_MS) return cached.params;
+
+  try {
+    const params = readModelParams(await readJson<unknown>(["model", "get", model]));
+    paramsCache.set(model, { at: Date.now(), params });
+    return params;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface CostQuery {
@@ -143,6 +179,8 @@ export interface CostQuery {
   prompt: string;
   /** Each variation is its own job, so the total is per-job × count. */
   count?: number;
+  /** The same extra flags the render will use, because they change the price. */
+  flags?: readonly string[];
 }
 
 export interface CostEstimate {
@@ -170,6 +208,7 @@ export async function estimateCost(query: CostQuery): Promise<CostEstimate> {
       query.model,
       "--prompt",
       query.prompt || "concept",
+      ...(query.flags ?? []),
     ]);
 
     const perJob = typeof payload.credits === "number" ? payload.credits : 0;

@@ -1,3 +1,4 @@
+import { ModelParamsResponseSchema, type ModelParams } from "@shared/creative-formats";
 import { DevServerStateSchema, type DevServerState } from "@shared/dev-server-types";
 import {
   StructureNodeDetailSchema,
@@ -164,6 +165,7 @@ import {
   GenerationCapabilityResponseSchema,
   type CostEstimate,
   CostEstimateResponseSchema,
+  type CostRequest,
   type HiggsfieldAccount,
   HiggsfieldAccountSchema,
   type HiggsfieldModel,
@@ -2478,12 +2480,16 @@ export async function getHiggsfieldModels(): Promise<HiggsfieldModel[]> {
   return payload.models;
 }
 
+/** The shapes and options one model accepts. */
+export async function getModelParams(model: string): Promise<ModelParams> {
+  const payload = await workerRequest(`/api/designs/models/${encodeURIComponent(model)}/params`, { method: "GET" }, (value) =>
+    ModelParamsResponseSchema.safeParse(value),
+  );
+  return payload.params;
+}
+
 /** What a generation would cost, asked before it is run. */
-export async function estimateGenerationCost(input: {
-  model: string;
-  prompt: string;
-  count: number;
-}): Promise<CostEstimate> {
+export async function estimateGenerationCost(input: CostRequest): Promise<CostEstimate> {
   const payload = await workerRequest(
     "/api/designs/cost",
     { method: "POST", ...asJson(input) },

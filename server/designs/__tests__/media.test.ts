@@ -84,9 +84,8 @@ describe("reading dimensions", () => {
   });
 
   it("reports nothing for a format it does not understand", () => {
-    // An SVG has no pixel dimensions to read; the grid falls back to a default
-    // ratio rather than being told a wrong one.
-    assert.equal(readDimensions(Buffer.from("<svg viewBox='0 0 10 10'/>")), undefined);
+    // The grid falls back to a default ratio rather than being told a wrong one.
+    assert.equal(readDimensions(Buffer.from("<svg/>")), undefined);
     assert.equal(readDimensions(Buffer.alloc(4)), undefined);
     assert.equal(readDimensions(Buffer.alloc(0)), undefined);
   });

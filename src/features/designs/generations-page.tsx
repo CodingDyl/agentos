@@ -19,6 +19,7 @@ import { useNavigationItems } from "@/config/use-navigation";
 import { useDesignGenerations, useDesignLibrary } from "@/lib/agentos/queries";
 import { CreativeDownloadButton } from "./download-button";
 import { sourceFromAsset } from "./download-media";
+import { RenderedPrompts } from "./generate-panel";
 
 /**
  * Every generation, and what it made.
@@ -157,9 +158,12 @@ function GenerationRow({
             </p>
             <p className="mt-1.5 text-[13px] text-paper-sage">
               {generation.request.project ?? "No project"}
-              {generation.request.aspectRatio
-                ? ` · ${generation.request.aspectRatio}`
-                : ""}
+              {generation.request.size
+                ? ` · ${generation.request.size.width} × ${generation.request.size.height}`
+                : generation.request.aspectRatio
+                  ? ` · ${generation.request.aspectRatio}`
+                  : ""}
+              {generation.request.fileType ? ` · ${generation.request.fileType.toUpperCase()}` : ""}
               {generation.promptBy === "hermes" ? " · prompt by Hermes" : ""}
             </p>
           </div>
@@ -204,16 +208,7 @@ function GenerationRow({
           </div>
         ) : null}
 
-        {/* The rendered prompt, when it differs from what was typed. */}
-        {generation.finalPrompt &&
-        generation.finalPrompt !== generation.request.prompt ? (
-          <div className="mt-4 border-t border-paper-mist pt-4">
-            <h3 className="text-[13px] font-semibold text-paper-moss">Rendered prompt</h3>
-            <p className="mt-1.5 max-w-[62ch] text-[14px] leading-5 text-paper-char">
-              {generation.finalPrompt}
-            </p>
-          </div>
-        ) : null}
+        <RenderedPrompts generation={generation} />
       </div>
     </PaperCard>
   );

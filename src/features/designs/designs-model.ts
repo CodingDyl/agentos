@@ -222,3 +222,9 @@ export function boardsFor(
 export function sourceLabel(source: MotionPromptSource): string {
   return source.source === "vault" && source.path ? `Vault · ${source.path.split("/").pop()?.replace(/\.md$/, "")}` : "Built-in";
 }
+
+/** Whether an image is square enough to become a website icon. */
+export function canBeFavicon(asset: DesignAsset): boolean {
+  if (asset.mediaType === "video" || !asset.width || !asset.height) return false;
+  return Math.abs(asset.width - asset.height) / Math.max(asset.width, asset.height) <= 0.02;
+}

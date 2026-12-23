@@ -18,9 +18,10 @@ const MIME_TO_EXT: Record<string, string> = {
   "video/mp4": "mp4",
   "video/quicktime": "mov",
   "video/webm": "webm",
+  "application/zip": "zip",
 };
 
-const KNOWN_EXT = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif", "svg", "mp4", "mov", "webm"]);
+const KNOWN_EXT = new Set(["png", "jpg", "jpeg", "webp", "gif", "avif", "svg", "mp4", "mov", "webm", "zip"]);
 
 const MAX_SLUG = 60;
 

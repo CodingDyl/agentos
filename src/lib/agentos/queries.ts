@@ -1,3 +1,4 @@
+import type { CostRequest } from "@shared/design-generation-types";
 import { useCallback } from "react";
 import { GITHUB_STATUS_POLL_MS, sitePollInterval } from "./poll-policy";
 import {
@@ -83,6 +84,7 @@ import {
   estimateGenerationCost,
   getHiggsfieldAccount,
   getHiggsfieldModels,
+  getModelParams,
 } from "./client";
 import type {
   ApplyMilestonePlanRequest,
@@ -321,8 +323,9 @@ export const agentosKeys = {
   captures: () => [...agentosKeys.all, "captures"] as const,
   higgsfield: () => [...agentosKeys.all, "higgsfield"] as const,
   higgsfieldModels: () => [...agentosKeys.all, "higgsfield", "models"] as const,
-  generationCost: (model: string, prompt: string, count: number) =>
-    [...agentosKeys.all, "higgsfield", "cost", model, prompt, count] as const,
+  higgsfieldModelParams: (model: string) => [...agentosKeys.all, "higgsfield", "models", model] as const,
+  generationCost: (model: string, prompt: string, count: number, shape: string) =>
+    [...agentosKeys.all, "higgsfield", "cost", model, prompt, count, shape] as const,
   milestone: (slug: string, id: string) => [...agentosKeys.all, "milestone", slug, id] as const,
 };
 
@@ -2905,17 +2908,30 @@ export function useHiggsfieldModels(enabled = true) {
   });
 }
 
+/** What the chosen model accepts, so the composer offers only what it can do. */
+export function useModelParams(model: string, enabled = true) {
+  return useQuery({
+    queryKey: agentosKeys.higgsfieldModelParams(model),
+    queryFn: () => getModelParams(model),
+    enabled: enabled && model.length > 0,
+    staleTime: 10 * 60_000,
+    networkMode: "always",
+    retry: 0,
+  });
+}
+
 /**
  * What the current composer settings would cost.
  *
  * Keyed on the model, prompt and count, so changing any of them re-prices —
  * and the answer comes from Higgsfield rather than from a constant.
  */
-export function useGenerationCost(input: { model: string; prompt: string; count: number; enabled?: boolean }) {
+export function useGenerationCost({ enabled = true, ...input }: CostRequest & { count: number; prompt: string; enabled?: boolean }) {
+  const shape = `${input.size?.width}x${input.size?.height}:${input.fileType}:${input.transparent}`;
   return useQuery({
-    queryKey: agentosKeys.generationCost(input.model, input.prompt.slice(0, 80), input.count),
-    queryFn: () => estimateGenerationCost({ model: input.model, prompt: input.prompt, count: input.count }),
-    enabled: (input.enabled ?? true) && input.model.length > 0,
+    queryKey: agentosKeys.generationCost(input.model, input.prompt.slice(0, 80), input.count, shape),
+    queryFn: () => estimateGenerationCost(input),
+    enabled: enabled && input.model.length > 0,
     staleTime: 5 * 60_000,
     placeholderData: (previous) => previous,
     networkMode: "always",

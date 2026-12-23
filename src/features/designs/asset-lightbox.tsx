@@ -9,8 +9,8 @@ import type {
 import { FieldLabel, PAPER_FOCUS, PAPER_INPUT, PaperButton } from "@/components/paper";
 import { cn } from "@/lib/utils";
 import { CreativeDownloadButton } from "./download-button";
-import { sourceFromAsset } from "./download-media";
-import { formatAdded, typeLabel } from "./designs-model";
+import { faviconPackSource, sourceFromAsset } from "./download-media";
+import { canBeFavicon, formatAdded, typeLabel } from "./designs-model";
 
 /** Toggle chip for choices inside a panel — not a list filter. */
 const CHIP =
@@ -135,7 +135,12 @@ export function AssetLightbox({
               className="max-h-[45vh] max-w-full object-contain lg:max-h-[80vh]"
             />
           )}
-          <CreativeDownloadButton source={sourceFromAsset(asset)} variant="label" />
+          <div className="flex flex-wrap justify-center gap-2">
+            <CreativeDownloadButton source={sourceFromAsset(asset)} variant="label" />
+            {canBeFavicon(asset) ? (
+              <CreativeDownloadButton source={faviconPackSource(asset)} variant="label" label="Favicon pack" />
+            ) : null}
+          </div>
         </div>
 
         <div className="flex w-full shrink-0 flex-col gap-8 overflow-y-auto border-t border-paper-mist p-5 md:p-6 lg:w-96 lg:border-t-0 lg:border-l">
