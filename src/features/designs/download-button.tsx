@@ -12,10 +12,12 @@ import { useCreativeDownload } from "./use-creative-download";
 export function CreativeDownloadButton({
   source,
   variant = "icon",
+  label = "Download",
   className,
 }: {
   source: DownloadSource;
   variant?: "icon" | "label";
+  label?: string;
   className?: string;
 }) {
   const { download } = useCreativeDownload();
@@ -28,7 +30,7 @@ export function CreativeDownloadButton({
         onClick={() => void download(source)}
       >
         <Download className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
-        Download
+        {label}
       </PaperButton>
     );
   }

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { FileTypeSchema, ImageSizeSchema } from "./creative-formats";
+import { ImageBriefSchema } from "./image-brief";
 
 /**
  * Generating design concepts.
@@ -32,6 +34,15 @@ export const MAX_VARIATIONS = 4;
 /** Reference images one generation can take: Higgsfield's own limit. */
 export const MAX_REFERENCE_IMAGES = 6;
 
+/**
+ * How far one variation may move from the brief, and from the others.
+ *
+ * - `close`: the same idea, framed or arranged another way.
+ * - `distinct`: the same brief, answered with a different idea each time.
+ * - `free`: only the subject, the purpose and the avoid list are fixed.
+ */
+export const FreedomSchema = z.enum(["close", "distinct", "free"]);
+
 export const DesignGenerationRequestSchema = z.object({
   /** Optional on purpose: not every image belongs to a project. */
   project: z.string().optional(),
@@ -43,6 +54,17 @@ export const DesignGenerationRequestSchema = z.object({
   /** Library assets to generate from. Resolved to paths server-side. */
   referenceAssetIds: z.array(z.string()).max(MAX_REFERENCE_IMAGES).optional(),
   aspectRatio: AspectRatioSchema.optional(),
+  /** A `CREATIVE_FORMATS` id: what the image is for. */
+  format: z.string().max(40).optional(),
+  /** Exact pixels. Wins over `aspectRatio`. */
+  size: ImageSizeSchema.optional(),
+  fileType: FileTypeSchema.optional(),
+  /** Asks for no background, where the model can do it. */
+  transparent: z.boolean().optional(),
+  /** Absent means every variation gets the same prompt, as server callers expect. */
+  freedom: FreedomSchema.optional(),
+  /** The guided form's answers, when `prompt` was assembled from them. */
+  brief: ImageBriefSchema.optional(),
   count: z.number().int().min(1).max(MAX_VARIATIONS).default(1),
   /**
    * Whether Hermes rewrites the prompt using project context first.
@@ -58,6 +80,8 @@ export const DesignGenerationRequestSchema = z.object({
 export const GeneratedDesignSchema = z.object({
   assetId: z.string(),
   prompt: z.string(),
+  /** The idea this variation explores, when each was given its own. */
+  idea: z.string().optional(),
   project: z.string().optional(),
   referenceAssetIds: z.array(z.string()),
   createdAt: z.string(),
@@ -139,6 +163,17 @@ export const CostEstimateSchema = z.object({
   unavailable: z.string().optional(),
 });
 
+/** Everything that changes the price of one job. */
+export const CostRequestSchema = z.object({
+  model: z.string().trim().min(1).max(80),
+  prompt: z.string().default(""),
+  count: z.number().int().min(1).max(MAX_VARIATIONS).default(1),
+  size: ImageSizeSchema.optional(),
+  fileType: FileTypeSchema.optional(),
+  transparent: z.boolean().optional(),
+});
+export type CostRequest = z.input<typeof CostRequestSchema>;
+
 export const CostEstimateResponseSchema = z.object({ cost: CostEstimateSchema });
 
 export const GenerationCapabilitySchema = z.object({
@@ -157,6 +192,7 @@ export type HiggsfieldModel = z.infer<typeof HiggsfieldModelSchema>;
 export type HiggsfieldModelsResponse = z.infer<typeof HiggsfieldModelsResponseSchema>;
 export type CostEstimate = z.infer<typeof CostEstimateSchema>;
 export type CostEstimateResponse = z.infer<typeof CostEstimateResponseSchema>;
+export type Freedom = z.infer<typeof FreedomSchema>;
 export type AspectRatio = z.infer<typeof AspectRatioSchema>;
 export type DesignGenerationRequest = z.infer<
   typeof DesignGenerationRequestSchema

@@ -8,11 +8,14 @@ import { recordActivity } from "../activity/ui-events";
 import { authorize } from "../connectors/policy";
 import { sendToHermes } from "../hermes/client";
 import { createAsset } from "./library";
-import { listModels } from "./higgsfield";
+import { finishImage } from "./convert";
+import { listModels, modelParams } from "./higgsfield";
 import { extensionFor, isVideoName, storeImage, storeVideo } from "./media";
 import { projectContext, resolveReferences } from "./review-context";
 import { createGenerationId, saveGeneration } from "./generation-store";
+import { refuseShape, renderFlags } from "./render-flags";
 import { generationCapability, generationModel, render } from "./renderer";
+import { planConcepts, wantsConcepts, withFixedRules, type Concept } from "./variations";
 
 /**
  * Turning intent into concepts.
@@ -30,6 +33,11 @@ import { generationCapability, generationModel, render } from "./renderer";
 
 /** Enough of a picture to be worth keeping. Anything smaller is an error page. */
 const MIN_IMAGE_BYTES = 1_024;
+
+/** A simple mark is a very small file, so an SVG is judged by what it contains. */
+function isPlausibleSvg(data: Buffer): boolean {
+  return /<svg[\s>]/i.test(data.toString("utf8", 0, 4096));
+}
 
 /** A ceiling on one downloaded image. */
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
@@ -139,11 +147,11 @@ export async function refinePrompt(
 async function saveRendered(
   url: string,
   request: DesignGenerationRequest,
-  prompt: string,
+  { prompt, idea }: Concept,
   referenceAssetIds: string[],
   generationId: string,
   tags: string[] = [],
-): Promise<GeneratedDesign | undefined> {
+): Promise<{ design: GeneratedDesign; note?: string } | undefined> {
   const controller = new AbortController();
   const expectsVideo = /\.(mp4|webm|mov)(\?|$)/i.test(url);
   const timer = setTimeout(
@@ -158,21 +166,26 @@ async function saveRendered(
     const contentType = response.headers.get("content-type") ?? "";
     // Storage buckets often serve a render as `application/octet-stream`, so
     // a video URL's own extension is trusted when the header says nothing.
-    const extension =
+    const rendered =
       extensionFor(contentType) ??
-      (expectsVideo ? `.${/\.(mp4|webm|mov)(\?|$)/i.exec(url)![1].toLowerCase()}` : undefined);
+      (expectsVideo ? `.${/\.(mp4|webm|mov)(\?|$)/i.exec(url)![1].toLowerCase()}` : undefined) ??
+      (/\.svg(\?|$)/i.test(url) ? ".svg" : undefined);
 
-    if (!extension) return undefined;
+    if (!rendered) return undefined;
 
-    const video = isVideoName(extension);
-    const data = Buffer.from(await response.arrayBuffer());
+    const video = isVideoName(rendered);
+    const original = Buffer.from(await response.arrayBuffer());
 
     if (
-      data.byteLength < MIN_IMAGE_BYTES ||
-      data.byteLength > (video ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)
+      (rendered === ".svg" ? !isPlausibleSvg(original) : original.byteLength < MIN_IMAGE_BYTES) ||
+      original.byteLength > (video ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)
     ) {
       return undefined;
     }
+
+    const { data, extension, note } = video
+      ? { data: original, extension: rendered, note: undefined }
+      : await finishImage(original, rendered, request);
 
     const id = crypto.randomUUID();
     const stored = video
@@ -182,7 +195,7 @@ async function saveRendered(
     const asset = await createAsset({
       id,
       // Named for a person scanning a grid, not for a filesystem.
-      filename: `${prompt.slice(0, 48).replace(/\s+/g, "-").toLowerCase()}${extension}`,
+      filename: `${(idea ? `${idea} ${request.prompt}` : prompt).slice(0, 48).replace(/\s+/g, "-").toLowerCase()}${extension}`,
       storedName: stored.storedName,
       hasThumbnail: stored.hasThumbnail,
       dimensions: stored.dimensions,
@@ -204,11 +217,15 @@ async function saveRendered(
     });
 
     return {
-      assetId: asset.id,
-      prompt,
-      project: request.project,
-      referenceAssetIds,
-      createdAt: asset.createdAt,
+      design: {
+        assetId: asset.id,
+        prompt,
+        idea,
+        project: request.project,
+        referenceAssetIds,
+        createdAt: asset.createdAt,
+      },
+      note,
     };
   } catch {
     return undefined;
@@ -229,17 +246,22 @@ export async function generate(
   options: GenerateOptions = {},
 ): Promise<DesignGeneration> {
   const capability = await generationCapability();
+  const model = request.model?.trim() || generationModel();
+  const refusal = capability.available
+    ? refuseShape(model, request, request.referenceAssetIds?.length ?? 0)
+    : capability.reason;
+  const blocked = !capability.available || refusal !== undefined;
 
   const generation: DesignGeneration = {
     id: createGenerationId(),
-    status: capability.available ? "generating" : "failed",
+    status: blocked ? "failed" : "generating",
     request,
     results: [],
     createdAt: new Date().toISOString(),
-    error: capability.available ? undefined : capability.reason,
+    error: refusal,
   };
 
-  if (!capability.available) {
+  if (blocked) {
     generation.completedAt = new Date().toISOString();
     await saveGeneration(generation);
     return generation;
@@ -255,21 +277,41 @@ export async function generate(
   const referencePaths = references.map((reference) => reference.path);
   const referenceAssetIds = references.map((reference) => reference.assetId);
 
-  const { prompt, by } = await refinePrompt(request, options);
-  const kind = await modelKind(request.model?.trim() || generationModel());
+  const kind = await modelKind(model);
+  const shaped = request.size !== undefined || request.fileType !== undefined;
+  const params = shaped ? await modelParams(model) : undefined;
+  // A video keeps the shape and nothing else: it is not resized or converted.
+  const shape = kind === "video" ? { size: request.size } : request;
+  const flags = shaped ? renderFlags(model, shape, params) : [];
+  const drawn = {
+    aspect: flags.includes("--aspect_ratio") ? flags[flags.indexOf("--aspect_ratio") + 1] : undefined,
+    transparent: flags.includes("--background"),
+  };
 
-  generation.finalPrompt = prompt;
+  // Each variation gets a prompt of its own, or they all come back the same.
+  const planned = wantsConcepts(request) ? await planConcepts(request) : undefined;
+  const single = planned ? undefined : await refinePrompt(request, options);
+  const by = planned?.by ?? single?.by ?? "operator";
+  const concepts: Concept[] = (
+    planned?.concepts ?? Array.from({ length: request.count }, () => ({ prompt: single?.prompt ?? request.prompt }))
+  ).map((concept) => ({ ...concept, prompt: withFixedRules(concept.prompt, request, drawn) }));
+  const prompt = concepts[0].prompt;
+
+  // Several prompts are kept on their own results; one is kept here.
+  generation.finalPrompt = planned && concepts.length > 1 ? undefined : prompt;
   generation.promptBy = by;
 
   await saveGeneration(generation);
 
   const failures: string[] = [];
+  const notes = new Set<string>();
 
-  for (let index = 0; index < request.count; index += 1) {
+  for (const concept of concepts) {
     try {
       const { urls } = await render({
-        prompt,
-        aspectRatio: request.aspectRatio,
+        prompt: concept.prompt,
+        aspectRatio: request.size ? undefined : request.aspectRatio,
+        flags,
         referencePaths,
         model: request.model,
         kind,
@@ -286,13 +328,18 @@ export async function generate(
         const saved = await saveRendered(
           url,
           request,
-          prompt,
+          concept,
           referenceAssetIds,
           generation.id,
           options.tags,
         );
 
-        if (saved) generation.results.push(saved);
+        if (saved) {
+          generation.results.push(saved.design);
+          if (saved.note) notes.add(saved.note);
+        } else {
+          failures.push(`The ${kind} was made, but it could not be downloaded and saved. It is still in your Higgsfield history.`);
+        }
       }
     } catch (error) {
       failures.push(
@@ -317,6 +364,8 @@ export async function generate(
   } else if (failures.length > 0) {
     // Partial success is still success, but not silently.
     generation.error = `Some variations failed: ${failures[0]}`;
+  } else if (notes.size > 0) {
+    generation.error = [...notes].join(" ");
   }
 
   await saveGeneration(generation);

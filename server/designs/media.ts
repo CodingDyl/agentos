@@ -128,7 +128,19 @@ export function readDimensions(data: Buffer): Dimensions | undefined {
     return readJpegDimensions(data);
   }
 
-  return undefined;
+  return readSvgDimensions(data);
+}
+
+/** An SVG's own size, or its view box when the size is missing or relative. */
+function readSvgDimensions(data: Buffer): Dimensions | undefined {
+  const tag = /<svg\b[^>]*>/i.exec(data.toString("utf8", 0, 4096))?.[0];
+  if (!tag) return undefined;
+
+  const length = (name: string) => Number(new RegExp(`\\s${name}=["']([\\d.]+)(?:px)?["']`, "i").exec(tag)?.[1]);
+  const box = /\sviewBox=["']([^"']+)["']/i.exec(tag)?.[1].trim().split(/[\s,]+/).map(Number);
+  const [width, height] = length("width") > 0 && length("height") > 0 ? [length("width"), length("height")] : [box?.[2] ?? 0, box?.[3] ?? 0];
+
+  return width > 0 && height > 0 ? { width: Math.round(width), height: Math.round(height) } : undefined;
 }
 
 /** WebP has three sub-formats, each storing its size differently. */

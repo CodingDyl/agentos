@@ -223,7 +223,8 @@ import { downloadRouter } from "./designs/download-routes";
 import { motionDesignRouter } from "./motion-design/routes";
 import { motionRouter } from "./designs/motion-routes";
 import { readDecision, respondToApproval } from "./hermes/approvals";
-import { accountStatus, estimateCost, listModels } from "./designs/higgsfield";
+import { accountStatus, estimateCost, listModels, modelParams } from "./designs/higgsfield";
+import { renderFlags } from "./designs/render-flags";
 import { validateJobRequest } from "./workers/context-builder";
 import {
   cancelJob,
@@ -285,7 +286,7 @@ import {
   listReviews,
   readReview as readDesignReviewRecord,
 } from "./designs/review-store";
-import { DesignGenerationRequestSchema, MAX_VARIATIONS } from "../shared/design-generation-types";
+import { CostRequestSchema, DesignGenerationRequestSchema, MAX_VARIATIONS } from "../shared/design-generation-types";
 import { generate } from "./designs/generation";
 import { EnhancePhotosRequestSchema, enhanceProspectPhotos, MAX_ENHANCE_PHOTOS } from "./designs/photo-enhance";
 import { generationCapability } from "./designs/renderer";
@@ -1746,25 +1747,34 @@ app.get("/api/designs/models", async (_request, response) => {
  * will be charged.
  */
 app.post("/api/designs/cost", async (request, response) => {
+  const parsed = CostRequestSchema.safeParse(request.body ?? {});
+
+  if (!parsed.success) {
+    response.status(400).json({ error: "A model is required to price a generation." });
+    return;
+  }
+
   try {
-    const { model, prompt, count } = request.body ?? {};
+    const { model, prompt, count } = parsed.data;
+    const flags = renderFlags(model, parsed.data, await modelParams(model));
 
-    if (typeof model !== "string" || model.trim().length === 0) {
-      response.status(400).json({ error: "A model is required to price a generation." });
-      return;
-    }
-
-    response.json({
-      cost: await estimateCost({
-        model,
-        prompt: typeof prompt === "string" ? prompt : "",
-        count: typeof count === "number" ? count : 1,
-      }),
-    });
+    response.json({ cost: await estimateCost({ model, prompt, count, flags }) });
   } catch (error) {
     console.error("[agentos] higgsfield cost failed:", error);
     response.status(500).json({ error: "Unable to price that generation" });
   }
+});
+
+/** What one model accepts, so the composer offers only what it can do. */
+app.get("/api/designs/models/:id/params", async (request, response) => {
+  const params = await modelParams(request.params.id);
+
+  if (!params) {
+    response.status(404).json({ error: "Higgsfield would not describe that model." });
+    return;
+  }
+
+  response.json({ params });
 });
 
 app.get("/api/designs/generation-capability", async (_request, response) => {
@@ -2099,6 +2109,10 @@ app.get("/api/designs/assets/:id/media", async (request, response) => {
     }
 
     response.setHeader("Content-Type", contentTypeFor(asset.storedName));
+    // An SVG is a document. Opened on its own it must not run a script here.
+    if (asset.storedName.endsWith(".svg")) {
+      response.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
+    }
     // Content at this URL never changes: a new upload is a new id.
     response.setHeader("Cache-Control", "private, max-age=31536000, immutable");
     response.send(data);

@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import express from "express";
-import { contentTypeFor, mediaRoot } from "./media";
+import { buildFaviconPack, isSquare } from "./favicon";
+import { findStoredAsset } from "./library";
+import { contentTypeFor, isVideoName, mediaRoot, ORIGINALS, readDimensions, readImage } from "./media";
 import { resolveSafeDownloadPath } from "./download-path";
 
 /**
@@ -57,6 +59,32 @@ downloadRouter.get("/", async (request, response) => {
       response.status(404).json({ error: "That file is not there." });
     }
   });
+});
+
+/** One square image as every file a website's icon needs, zipped. */
+downloadRouter.get("/favicon/:id", async (request, response) => {
+  try {
+    const asset = await findStoredAsset(request.params.id);
+    const data = asset && !isVideoName(asset.storedName) ? await readImage(ORIGINALS, asset.storedName) : undefined;
+
+    if (!asset || !data) {
+      response.status(404).json({ error: "That image is not there." });
+      return;
+    }
+    if (!isSquare(readDimensions(data) ?? {})) {
+      response.status(409).json({ error: "A favicon pack needs a square image." });
+      return;
+    }
+
+    const pack = await buildFaviconPack(data, path.extname(asset.storedName).toLowerCase());
+    response.setHeader("Content-Type", "application/zip");
+    response.setHeader("Content-Disposition", contentDisposition("favicon-pack.zip"));
+    response.setHeader("Cache-Control", "private, no-store");
+    response.send(pack);
+  } catch (error) {
+    console.error("[agentos] favicon pack failed:", error);
+    response.status(500).json({ error: "The favicon pack could not be made." });
+  }
 });
 
 /** A download name is a basename, never a path. */

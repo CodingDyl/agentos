@@ -1,11 +1,18 @@
 import { useState } from "react";
 import { X } from "lucide-react";
+import {
+  findFormat,
+  ImageSizeSchema,
+  VECTOR_MODELS,
+  vectorModelFor,
+} from "@shared/creative-formats";
 import type {
-  AspectRatio,
   DesignGeneration,
+  Freedom,
 } from "@shared/design-generation-types";
 import { MAX_REFERENCE_IMAGES, MAX_VARIATIONS } from "@shared/design-generation-types";
 import type { DesignAsset } from "@shared/agentos-types";
+import { composeBrief, type ImageBrief } from "@shared/image-brief";
 import { FilterToolbar } from "@/components/os";
 import {
   FieldLabel,
@@ -23,10 +30,13 @@ import {
   useGenerationCost,
   useHiggsfieldAccount,
   useHiggsfieldModels,
+  useModelParams,
   useProjects,
 } from "@/lib/agentos/queries";
 import { cn } from "@/lib/utils";
+import { BriefForm } from "./brief-form";
 import { GenerateReferencePicker } from "./generate-reference-picker";
+import { OutputOptions, type OutputChoice } from "./output-options";
 
 /**
  * Making concepts from a direction.
@@ -39,9 +49,17 @@ import { GenerateReferencePicker } from "./generate-reference-picker";
  * the picture that comes back.
  */
 
-const RATIOS: AspectRatio[] = ["1:1", "4:3", "16:9", "9:16"];
+type PromptMode = "text" | "guided";
 
-/** What one render costs, so the count means something before it is spent. */
+const FREEDOMS: readonly { value: Freedom; label: string; help: string }[] = [
+  { value: "close", label: "Stay close", help: "The same idea each time, framed or arranged another way." },
+  { value: "distinct", label: "Different ideas", help: "A new idea each time. Your style and colours stay the same." },
+  {
+    value: "free",
+    label: "Free play",
+    help: "The AI chooses the style, layout and colours. It keeps your subject, your purpose and what you leave out.",
+  },
+];
 
 export interface GeneratePanelProps {
   /** References chosen from the library, when any were. */
@@ -71,8 +89,15 @@ export function GeneratePanel({
   // happened to sort first was filing work under the wrong name.
   const [project, setProject] = useState("");
   const [product, setProduct] = useState("");
-  const [prompt, setPrompt] = useState(initialPrompt ?? "");
-  const [ratio, setRatio] = useState<AspectRatio>("9:16");
+  const [mode, setMode] = useState<PromptMode>("text");
+  const [text, setText] = useState(initialPrompt ?? "");
+  const [brief, setBrief] = useState<ImageBrief>({});
+  const prompt = mode === "guided" ? composeBrief(brief) : text;
+  const [output, setOutput] = useState<OutputChoice>(() => {
+    const { id, width, height, fileType } = findFormat("tall-9-16")!;
+    return { format: id, width: String(width), height: String(height), fileType, transparent: false };
+  });
+  const [freedom, setFreedom] = useState<Freedom>("distinct");
   const [count, setCount] = useState(1);
   const [refine, setRefine] = useState(true);
   const [generation, setGeneration] = useState<DesignGeneration>();
@@ -98,7 +123,30 @@ export function GeneratePanel({
   const { data: models } = useHiggsfieldModels();
   const [model, setModel] = useState("");
 
-  const chosenModel = model || capability?.generation.model || "gpt_image_2_5";
+  const preferredModel = model || capability?.generation.model || "gpt_image_2_5";
+  const video = models?.some((entry) => entry.id === preferredModel && entry.kind === "video") ?? false;
+  const vector = !video && output.fileType === "svg";
+  // Only some models draw vectors. The preferred one comes back with the next
+  // file type that is not SVG, because it is never overwritten here.
+  const chosenModel = vector ? vectorModelFor(preferredModel, chosenReferences.length > 0) : preferredModel;
+  const { data: params } = useModelParams(chosenModel, capability?.generation.available === true);
+
+  const size = ImageSizeSchema.safeParse({ width: Number(output.width), height: Number(output.height) }).data;
+  const shape = {
+    size,
+    fileType: video ? undefined : output.fileType,
+    transparent: !video && output.fileType !== "jpg" && params?.transparent === true && output.transparent,
+  };
+  // One prompt per variation, or one that is free to change: both need writing.
+  const plansIdeas = count > 1 || freedom === "free";
+  const canRefine = project.length > 0 || plansIdeas;
+  const ready = prompt.trim().length > 0 && size !== undefined;
+
+  const changeMode = (next: PromptMode) => {
+    // Nothing typed yet, so the guided answers are a better start than a blank box.
+    if (next === "text" && text.trim().length === 0) setText(composeBrief(brief));
+    setMode(next);
+  };
 
   // Priced by Higgsfield, not by a constant: the same count costs a different
   // number of credits on a different model, and the button should say which.
@@ -106,13 +154,14 @@ export function GeneratePanel({
     model: chosenModel,
     prompt,
     count,
+    ...shape,
     enabled: capability?.generation.available === true,
   });
 
   const available = capability?.generation.available === true;
 
   const submit = () => {
-    if (generate.isPending || prompt.trim().length === 0) return;
+    if (generate.isPending || !ready) return;
 
     generate.mutate(
       {
@@ -121,7 +170,10 @@ export function GeneratePanel({
         model: chosenModel,
         prompt: prompt.trim(),
         referenceAssetIds: chosenReferences.map((asset) => asset.id),
-        aspectRatio: ratio,
+        format: output.format === "custom" ? undefined : output.format,
+        ...shape,
+        freedom,
+        brief: mode === "guided" ? brief : undefined,
         count,
         refinePrompt: refine,
       },
@@ -213,32 +265,52 @@ export function GeneratePanel({
               </div>
             ) : null}
 
-            <label className="mt-6 block">
-              <FieldLabel>Prompt</FieldLabel>
-              <textarea
-                autoFocus
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                rows={3}
-                placeholder="Explore a warmer, more conversational AI Chef screen"
-                className={cn(PAPER_INPUT, "w-full resize-y py-2.5 leading-6")}
+            <div className="mt-6">
+              <SegmentedControl<PromptMode>
+                label="How to write the prompt"
+                value={mode}
+                onChange={changeMode}
+                options={[
+                  { value: "text", label: "Write it myself" },
+                  { value: "guided", label: "Guided form" },
+                ]}
               />
-            </label>
+            </div>
+
+            <div className="mt-4">
+              {mode === "guided" ? (
+                <BriefForm brief={brief} onChange={setBrief} />
+              ) : (
+                <label className="block">
+                  <FieldLabel>Prompt</FieldLabel>
+                  <textarea
+                    autoFocus
+                    value={text}
+                    onChange={(event) => setText(event.target.value)}
+                    rows={4}
+                    placeholder="Explore a warmer, more conversational AI Chef screen"
+                    className={cn(PAPER_INPUT, "w-full resize-y py-2.5 leading-6")}
+                  />
+                </label>
+              )}
+            </div>
 
             {/* What the operator typed and what gets rendered are different
                 things when this is on, so it is stated rather than implied. */}
             <label className="mt-3 flex cursor-pointer items-start gap-2.5">
               <input
                 type="checkbox"
-                checked={refine && project.length > 0}
-                disabled={project.length === 0}
+                checked={refine && canRefine}
+                disabled={!canRefine}
                 onChange={(event) => setRefine(event.target.checked)}
                 className={cn("mt-0.5 size-3.5 accent-[var(--paper-blue)]", PAPER_FOCUS)}
               />
               <span className="text-[13px] leading-5 text-paper-char">
-                {project
-                  ? "Let Hermes rewrite this using the project's own context"
-                  : "Hermes rewrites prompts from a project's context. Choose a project to use it"}
+                {plansIdeas
+                  ? `Let Hermes write ${count > 1 ? "a different prompt for each variation" : "the prompt"}${project ? ", using the project's own context" : ""}`
+                  : project
+                    ? "Let Hermes rewrite this using the project's own context"
+                    : "Hermes rewrites prompts from a project's context. Choose a project to use it"}
               </span>
             </label>
 
@@ -248,19 +320,32 @@ export function GeneratePanel({
               project={project}
             />
 
+            <OutputOptions value={output} onChange={setOutput} size={size} params={params} video={video} />
+
             <div className="mt-6 flex flex-wrap gap-x-8 gap-y-6">
-              <div>
-                <FieldLabel>Aspect ratio</FieldLabel>
-                <SegmentedControl<AspectRatio>
-                  label="Choose an aspect ratio"
-                  value={ratio}
-                  onChange={setRatio}
-                  options={RATIOS.map((entry) => ({
-                    value: entry,
-                    label: entry,
-                  }))}
-                />
-              </div>
+              {models && models.length > 0 ? (
+                <label className="block">
+                  <FieldLabel>Model</FieldLabel>
+                  <select
+                    value={chosenModel}
+                    onChange={(event) => setModel(event.target.value)}
+                    className={cn(PAPER_INPUT, "w-56")}
+                  >
+                    <optgroup label="Image">
+                      {models.filter((entry) => entry.kind === "image" && (!vector || VECTOR_MODELS[entry.id])).map((entry) => (
+                        <option key={entry.id} value={entry.id}>{entry.name}</option>
+                      ))}
+                    </optgroup>
+                    {!vector ? (
+                      <optgroup label="Video">
+                        {models.filter((entry) => entry.kind === "video").map((entry) => (
+                          <option key={entry.id} value={entry.id}>{entry.name}</option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                  </select>
+                </label>
+              ) : null}
 
               <div>
                 <FieldLabel>Variations</FieldLabel>
@@ -275,28 +360,22 @@ export function GeneratePanel({
                 />
               </div>
 
-              {models && models.length > 0 ? (
-                <label className="block">
-                  <FieldLabel>Model</FieldLabel>
-                  <select
-                    value={chosenModel}
-                    onChange={(event) => setModel(event.target.value)}
-                    className={cn(PAPER_INPUT, "w-56")}
-                  >
-                    <optgroup label="Image">
-                      {models.filter((entry) => entry.kind === "image").map((entry) => (
-                        <option key={entry.id} value={entry.id}>{entry.name}</option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="Video">
-                      {models.filter((entry) => entry.kind === "video").map((entry) => (
-                        <option key={entry.id} value={entry.id}>{entry.name}</option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </label>
-              ) : null}
+              <div>
+                <FieldLabel>AI freedom</FieldLabel>
+                <SegmentedControl<Freedom>
+                  label="How much freedom the AI has"
+                  value={freedom}
+                  onChange={setFreedom}
+                  options={FREEDOMS}
+                />
+              </div>
             </div>
+
+            <p className="mt-2 text-[13px] leading-5 text-paper-sage">
+              {FREEDOMS.find((entry) => entry.value === freedom)?.help}
+              {plansIdeas ? "" : " Choose two or more variations to compare ideas."}
+              {vector ? " SVG needs a model that draws vectors, so the model list is shorter." : ""}
+            </p>
 
             {/* The number that stops a click being a surprise — and it is the
                 number Higgsfield will actually charge, asked for this model
@@ -319,7 +398,7 @@ export function GeneratePanel({
               <PaperButton
                 variant="amber"
                 onClick={submit}
-                disabled={prompt.trim().length === 0 || generate.isPending}
+                disabled={!ready || generate.isPending}
               >
                 {generate.isPending ? "Generating…" : "Generate"}
               </PaperButton>
@@ -378,17 +457,40 @@ export function GenerationResult({
         </p>
       ) : null}
 
-      {/* The rendered prompt, not the typed one. When Hermes rewrote it, this
-          is the only record of what actually made the picture. */}
-      {generation.finalPrompt &&
-      generation.finalPrompt !== generation.request.prompt ? (
-        <div className="mt-4">
-          <h3 className="text-[13px] font-semibold text-paper-moss">Rendered prompt</h3>
-          <p className="mt-1.5 max-w-[62ch] text-[14px] leading-5 text-paper-char">
-            {generation.finalPrompt}
-          </p>
-        </div>
-      ) : null}
+      <RenderedPrompts generation={generation} />
+    </div>
+  );
+}
+
+/**
+ * The prompts that were drawn, not the one that was typed. When each variation
+ * had its own, this is the only record of what makes them different.
+ */
+export function RenderedPrompts({ generation }: { generation: DesignGeneration }) {
+  const ideas = generation.results.filter((result) => result.idea);
+
+  if (ideas.length > 0) {
+    return (
+      <div className="mt-4">
+        <h3 className="text-[13px] font-semibold text-paper-moss">{ideas.length === 1 ? "Rendered idea" : "Rendered ideas"}</h3>
+        <dl className="mt-1.5 grid max-w-[70ch] gap-3">
+          {ideas.map((result) => (
+            <div key={result.assetId}>
+              <dt className="text-[14px] leading-5 font-medium text-paper-moss">{result.idea}</dt>
+              <dd className="mt-0.5 text-[14px] leading-5 break-words whitespace-pre-line text-paper-char">{result.prompt}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    );
+  }
+
+  if (!generation.finalPrompt || generation.finalPrompt === generation.request.prompt) return null;
+
+  return (
+    <div className="mt-4">
+      <h3 className="text-[13px] font-semibold text-paper-moss">Rendered prompt</h3>
+      <p className="mt-1.5 max-w-[62ch] text-[14px] leading-5 whitespace-pre-line text-paper-char">{generation.finalPrompt}</p>
     </div>
   );
 }
